@@ -3,7 +3,9 @@ const state={user:JSON.parse(localStorage.getItem("bro_user")||"null"),token:loc
 localStorage.setItem("bro_guest",state.guest_id);
 const fmtINR=n=>"₹"+Number(n||0).toLocaleString("en-IN",{maximumFractionDigits:0});
 function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("show");setTimeout(()=>t.classList.remove("show"),3200);}
+function apiPath(p){const i=p.indexOf("?");const b=i<0?p:p.slice(0,i);const qs=i<0?"":p.slice(i);const s=b.split("/").filter(Boolean);if(s[0]!=="api"||s.length<=2)return p;const r=s.slice(1);if(r[0]==="products"&&r.length===2)return "/api/product?id="+encodeURIComponent(r[1])+qs;if(r[0]==="orders"&&r.length===3)return "/api/orders-action?id="+encodeURIComponent(r[1])+"&act="+encodeURIComponent(r[2])+qs;if(r[0]==="addresses"&&r.length===2)return "/api/addresses-delete?id="+encodeURIComponent(r[1])+qs;if(r[0]==="seller"&&r[1]==="products"&&r.length===3)return "/api/seller-products?id="+encodeURIComponent(r[2])+qs;return "/api/"+r.join("-")+qs;}
 async function api(path,opts={}){
+  path=apiPath(path);
   const r=await fetch(path,{method:opts.method||"GET",headers:{"content-type":"application/json",...(state.token?{authorization:"Bearer "+state.token}:{}),"x-guest-id":state.guest_id},body:opts.body?JSON.stringify(opts.body):undefined});
   const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||"Something went wrong ("+r.status+")."); return j;
 }
