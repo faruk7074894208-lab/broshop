@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BRO SHOP — Discover More. Shop Better. | India Marketplace</title>
+<meta name="description" content="BRO SHOP is India's multi-seller marketplace: fashion, electronics, home, beauty and more. Pay online or cash on delivery.">
+<link rel="stylesheet" href="/styles.css"></head>
+<body>
+<header class="top">
+ <a class="brand" href="#" onclick="go('home');return false">BRO<span>.SHOP</span></a>
+ <div class="search"><input id="q" type="search" placeholder="Search products, brands…" aria-label="Search products" onkeydown="if(event.key==='Enter')applySearch()"><button onclick="applySearch()">Search</button></div>
+ <nav>
+  <button class="link" onclick="go('shop')">Shop</button>
+  <button class="link" onclick="go('seller-apply')">Sell on BRO SHOP</button>
+  <button class="link" id="navAccount" onclick="go(state.user?'account':'auth')">Account</button>
+  <button class="link" id="navOrders" onclick="go('orders')">Orders</button>
+  <button class="bag" onclick="go('cart')" aria-label="Shopping bag">Bag <b id="cartCount">0</b></button>
+  <button class="link hidden" id="navAdmin" onclick="go('admin')">Admin</button>
+  <button class="link hidden" id="navSeller" onclick="go('seller')">Seller</button>
+ </nav>
+</header>
+<div id="cats" class="cats" role="navigation" aria-label="Categories"></div>
+<main id="app" tabindex="-1"></main>
+<footer class="foot"><div><b>BRO SHOP</b><p>Discover more. Shop better. India · INR ₹ · Online payment & Cash on Delivery</p></div>
+<div><a href="#" onclick="go('shop');return false">Shop all</a><a href="#" onclick="go('seller-apply');return false">Become a seller</a><a href="#" onclick="go('account');return false">Your account</a></div>
+<p class="fine">Demo accounts (staging): admin@broshop.in / admin123 · seller@broshop.in / seller123 · customer@broshop.in / customer123</p></footer>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="/app.js"></script>
+</body></html>
