@@ -63,8 +63,16 @@ const inr = (n) => Math.round(n * 100) / 100;
 export default async function handler(req, res) {
   try {
     const url = new URL(req.url, "http://x");
-    const path = url.pathname.replace(/^\/api\/?/, "");
     const method = req.method || "GET";
+    let path = (req.__broPath || url.pathname.replace(/^\/api\/?/, "")).replace(/^\//, "");
+    if (!path.includes("/")) {
+      const _q = url.searchParams;
+      if (path === "product") path = "products/" + (_q.get("id") || "");
+      else if (path === "orders-action") path = "orders/" + encodeURIComponent(_q.get("id") || "") + "/" + (_q.get("act") || "");
+      else if (path === "addresses-delete") path = "addresses/" + encodeURIComponent(_q.get("id") || "");
+      else if (path === "seller-products" && method === "POST" && _q.get("id")) path = "seller/products/" + encodeURIComponent(_q.get("id"));
+      else if (path.includes("-")) path = path.replace(/-/g, "/");
+    }
     let body = {};
     if (method !== "GET") { try { body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {}); } catch { body = {}; } }
     if (!SUPABASE_URL) return json(res, { error: "Supabase is not configured. Add SUPABASE_URL / SUPABASE_ANON_KEY / SUPABASE_SERVICE_ROLE_KEY in Vercel env vars." }, 503);
@@ -260,6 +268,182 @@ export default async function handler(req, res) {
       const count = async (t) => { const r = await sb(`${t}?select=id`); return r.length; };
       return json(res, { users: await count("profiles").catch(() => 0), products: await count("products").catch(() => 0), orders: await count("orders").catch(() => 0), sellers: 1, pending_apps: 0, revenue_k: 0 });
     }
+    // ---- Extra endpoints used by the storefront ----
+    if (path === "profile" && method === "POST") {
+      if (!me) return json(res, { error: "Sign in required." }, 401);
+      await sb(`profiles?id=eq.${me.id}`, { method: "PATCH", body: { display_name: body.name || "", phone: body.phone || "" } }).catch(() => {});
+      return json(res, { user: { id: me.id, email: me.email, name: body.name || "", phone: body.phone || "", role: me.role } });
+    }
+    if (path === "checkout/quote" && method === "POST") {
+      if (!me) return json(res, { error: "Sign in required." }, 401);
+      const carts = await sb(`carts?user_id=eq.${me.id}&order=created_at.desc&limit=1`);
+      if (!carts[0]) return json(res, { error: "Cart is empty." }, 400);
+      const cartItems = await sb(`cart_items?cart_id=eq.${carts[0].id}&select=*`);
+      let subtotal = 0; const items = [];
+      for (const ci of cartItems) {
+        const pr = (await sb(`products?id=eq.${ci.product_id}&select=*`))[0];
+        if (!pr) return json(res, { error: "A product in your cart is unavailable." }, 400);
+        subtotal += Number(pr.price) * ci.qty;
+        items.push({ product_id: pr.id, title: pr.title, price: Number(pr.price), qty: ci.qty });
+      }
+      subtotal = inr(subtotal);
+      let discount = 0;
+      if (body.coupon) {
+        const c = (await sb(`coupons?code=eq.${encodeURIComponent(String(body.coupon).toUpperCase())}&active=eq.true`))[0];
+        if (c && subtotal >= (Number(c.min_spend) || 0)) discount = inr(c.offer_type === "pct" ? subtotal * (Number(c.pct) / 100) : Number(c.value));
+      }
+      const shipping = subtotal - discount >= 499 ? 0 : 49;
+      const total = inr(subtotal - discount + shipping);
+      const pin = body.pin || "";
+      const cod_ok = total <= 50000 && /^[1-9][0-9]{5}$/.test(pin);
+      return json(res, { items, subtotal, discount, shipping, total, cod_eligible: cod_ok, payment_method: body.payment_method || "cod" });
+    }
+    if (path === "wishlist/toggle" && method === "POST") {
+      if (!me) return json(res, { error: "Sign in required." }, 401);
+      const ex = await sb(`wishlists?user_id=eq.${me.id}&product_id=eq.${body.product_id}&select=id`);
+      if (ex[0]) { await sb(`wishlists?id=eq.${ex[0].id}`, { method: "DELETE" }); return json(res, { ok: true, wishlisted: false }); }
+      await sb("wishlists", { method: "POST", body: { user_id: me.id, product_id: body.product_id } });
+      return json(res, { ok: true, wishlisted: true });
+    }
+    if (path === "wishlist" && method === "GET") {
+      if (!me) return json(res, []);
+      const w = await sb(`wishlists?user_id=eq.${me.id}&select=*`).catch(() => []);
+      const out = [];
+      for (const x of w) { const pr = (await sb(`products?id=eq.${x.product_id}&select=*`)).catch(() => []); if (pr[0]) out.push(pr[0]); }
+      return json(res, out);
+    }
+    if (path === "reviews" && method === "GET") {
+      const pid = url.searchParams.get("product_id");
+      const rows = await sb(`reviews?${pid ? `product_id=eq.${pid}&` : ""}status=eq.published&order=created_at.desc`);
+      return json(res, rows);
+    }
+    if (path === "reviews" && method === "POST") {
+      if (!me) return json(res, { error: "Sign in required." }, 401);
+      const rows = await sb("reviews", { method: "POST", body: { user_id: me.id, product_id: body.product_id, rating: Math.min(5, Math.max(1, +body.rating || 5)), text: body.text || "", status: "published" } });
+      return json(res, rows[0] || { ok: true });
+    }
+    if (path.startsWith("addresses/") && method === "DELETE") {
+      if (!me) return json(res, { error: "Sign in required." }, 401);
+      const id = decodeURIComponent(path.split("/")[1]);
+      await sb(`addresses?id=eq.${id}&user_id=eq.${me.id}`, { method: "DELETE" });
+      return json(res, { ok: true });
+    }
+    if (path.startsWith("orders/") && method === "POST") {
+      if (!me) return json(res, { error: "Sign in required." }, 401);
+      const parts = path.split("/");
+      const oid = decodeURIComponent(parts[1]); const act = parts[2];
+      const o = (await sb(`orders?id=eq.${oid}&user_id=eq.${me.id}`))[0];
+      if (!o) return json(res, { error: "Order not found." }, 404);
+      if (act === "simulate-pay") {
+        const pays = await sb(`payments?order_id=eq.${oid}&select=*`).catch(() => []);
+        if (pays[0]) await sb(`payments?id=eq.${pays[0].id}`, { method: "PATCH", body: { status: "paid" } }).catch(() => {});
+        await sb(`orders?id=eq.${oid}`, { method: "PATCH", body: { status: "paid" } }).catch(() => {});
+        return json(res, { ok: true, status: "paid" });
+      }
+      const map = { cancel: "cancelled", return: "return_requested" };
+      if (map[act]) { await sb(`orders?id=eq.${oid}`, { method: "PATCH", body: { status: map[act] } }).catch(() => {}); return json(res, { ok: true, status: map[act] }); }
+      return json(res, { error: "Unknown order action." }, 400);
+    }
+    if (path === "seller/apply" && method === "POST") {
+      if (!me) return json(res, { error: "Sign in required." }, 401);
+      const slug = (body.store_name || "store").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") + "-" + String(Date.now()).slice(-4);
+      const rows = await sb("seller_applications", { method: "POST", body: { applicant_id: me.id, store_name: body.store_name, slug, contact: body.contact || "", phone: body.phone || "", email: body.email || me.email, gstin: body.gstin || null, address: body.address || "", status: "pending" } });
+      return json(res, rows[0] || { ok: true });
+    }
+    if (path === "seller/products" && method === "GET") {
+      if (!me) return json(res, []);
+      const mine = await sb(`sellers?user_id=eq.${me.id}&select=id`);
+      if (!mine[0] && me.role !== "admin") return json(res, []);
+      const q = mine[0] ? `seller_id=eq.${mine[0].id}` : "id=neq.null";
+      const rows = await sb(`products?${q}&order=created_at.desc`);
+      const inv = await sb("inventory?select=product_id,available").catch(() => []);
+      const sm = Object.fromEntries(inv.map((i) => [i.product_id, i.available]));
+      return json(res, rows.map((r) => ({ ...r, stock: sm[r.id] ?? 0 })));
+    }
+    if (path === "seller/products" && method === "POST") {
+      if (!me) return json(res, { error: "Sign in required." }, 401);
+      const mine = await sb(`sellers?user_id=eq.${me.id}&select=id`);
+      if (!mine[0]) return json(res, { error: "Seller account not found. Apply first and wait for approval." }, 403);
+      const slug = (body.title || "product").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") + "-" + String(Date.now()).slice(-4);
+      const rows = await sb("products", { method: "POST", body: { owner_type: "seller", seller_id: mine[0].id, title: body.title, slug, description: body.description || "", status: body.status === "draft" ? "draft" : "published", price: Number(body.price) || 0, compare_at: body.compare_at ? Number(body.compare_at) : null, sku: "BS-" + slug.slice(0, 12).toUpperCase(), active: true } });
+      const prod = rows[0];
+      if (prod) {
+        await sb("inventory", { method: "POST", body: { product_id: prod.id, available: Math.max(0, +body.stock || 0) } }).catch(() => {});
+        if (body.image_url) await sb("product_images", { method: "POST", body: { product_id: prod.id, url: body.image_url, alt_text: prod.title, sort_order: 0 } }).catch(() => {});
+      }
+      return json(res, prod || { ok: true });
+    }
+    if (path.startsWith("seller/products/") && method === "POST") {
+      if (!me) return json(res, { error: "Sign in required." }, 401);
+      const id = decodeURIComponent(path.split("/")[2]);
+      const mine = await sb(`sellers?user_id=eq.${me.id}&select=id`);
+      const cond = mine[0] ? `seller_id=eq.${mine[0].id}` : (me.role === "admin" ? "id=neq.null" : "id=eq.null");
+      const rows = await sb(`products?id=eq.${id}&${cond}`, { method: "PATCH", body: { title: body.title, price: Number(body.price) || 0, status: body.status === "draft" ? "draft" : "published" } }).catch(() => []);
+      if (body.stock !== undefined) await sb(`inventory?product_id=eq.${id}`, { method: "PATCH", body: { available: Math.max(0, +body.stock || 0) } }).catch(() => {});
+      return json(res, (rows && rows[0]) || { ok: true });
+    }
+    if (path === "seller/orders" && method === "GET") {
+      if (!me) return json(res, []);
+      const mine = await sb(`sellers?user_id=eq.${me.id}&select=id`);
+      const q = mine[0] ? `seller_id=eq.${mine[0].id}` : "id=eq.null";
+      const items = await sb(`order_items?${q}&order=created_at.desc`).catch(() => []);
+      const out = [];
+      for (const i of items) { const o = (await sb(`orders?id=eq.${i.order_id}&select=order_number,status,created_at`)).catch(() => []); const ord = o[0] || {}; out.push({ order_number: ord.order_number || "", title: i.title_snapshot || "", qty: i.qty, order_status: i.status || ord.status || "", created_at: ord.created_at || i.created_at || null }); }
+      return json(res, out);
+    }
+    if (path === "images/upload" && method === "POST") {
+      if (!me) return json(res, { error: "Sign in required." }, 401);
+      const repo = process.env.GITHUB_REPO || "faruk7074894208-lab/broshop";
+      const tok = process.env.GITHUB_TOKEN || "";
+      if (!tok || !body.data_base64 || !body.filename) return json(res, { error: "Image upload needs GITHUB_TOKEN env on server (optional feature). Paste an image URL instead." }, 503);
+      const safe = String(body.filename).replace(/[^a-zA-Z0-9._-]/g, "_");
+      const ghPath = "public/uploads/" + Date.now() + "-" + safe;
+      const r = await fetch(`https://api.github.com/repos/${repo}/contents/${ghPath}`, { method: "PUT", headers: { authorization: `Bearer ${tok}`, accept: "application/vnd.github+json", "content-type": "application/json" }, body: JSON.stringify({ message: "Upload product image " + safe, content: body.data_base64 }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) return json(res, { error: (j && j.message) || "GitHub upload failed." }, 502);
+      return json(res, { ok: true, url: `/${ghPath}`, path: ghPath });
+    }
+    const isAdminUser = me && me.role === "admin";
+    if (path.startsWith("admin/") && path !== "admin/stats") {
+      if (!isAdminUser) return json(res, { error: "Admin access required." }, 403);
+      const sub = path.slice("admin/".length);
+      const audit = async (action, entity, entity_id, meta) => { await sb("audit_logs", { method: "POST", body: { actor_id: me.id, action, entity_type: entity, entity_id: String(entity_id || ""), meta: meta || {} } }).catch(() => {}); };
+      if (sub === "applications" && method === "GET") return json(res, await sb("seller_applications?order=created_at.desc"));
+      if (sub === "applications/approve" && method === "POST") {
+        const app = (await sb(`seller_applications?id=eq.${body.id}`))[0];
+        if (!app) return json(res, { error: "Application not found." }, 404);
+        await sb(`seller_applications?id=eq.${app.id}`, { method: "PATCH", body: { status: "approved", reviewed_by: me.id } });
+        const existing = await sb(`sellers?user_id=eq.${app.applicant_id}&select=id`);
+        if (!existing[0]) await sb("sellers", { method: "POST", body: { user_id: app.applicant_id, store_name: app.store_name, slug: app.slug, description: "", status: "approved", commission_pct: 10 } });
+        await sb("user_roles", { method: "POST", body: { user_id: app.applicant_id, role: "seller" } }).catch(() => {});
+        await audit("seller_approved", "seller_applications", app.id, {});
+        return json(res, { ok: true });
+      }
+      if (sub === "applications/reject" && method === "POST") {
+        await sb(`seller_applications?id=eq.${body.id}`, { method: "PATCH", body: { status: "rejected", reviewed_by: me.id } });
+        await audit("seller_rejected", "seller_applications", body.id, {});
+        return json(res, { ok: true });
+      }
+      if (sub === "orders" && method === "GET") {
+        const rows = await sb("orders?order=created_at.desc");
+        for (const o of rows) o.items = await sb(`order_items?order_id=eq.${o.id}`).catch(() => []);
+        return json(res, rows);
+      }
+      if (sub === "orders/status" && method === "POST") {
+        await sb(`orders?id=eq.${body.order_id}`, { method: "PATCH", body: { status: body.status } });
+        await audit("order_status_changed", "orders", body.order_id, { status: body.status, reason: body.reason || "" });
+        return json(res, { ok: true, status: body.status });
+      }
+      if (sub === "payments" && method === "GET") return json(res, await sb("payments?order=created_at.desc").catch(() => []));
+      if (sub === "audit" && method === "GET") return json(res, await sb("audit_logs?order=created_at.desc&limit=100").catch(() => []));
+      if (sub === "settings" && method === "POST") {
+        const map = { free_shipping_above: body.free_shipping_above, shipping_fee: body.shipping_fee, cod_max: body.cod_max, seller_commission_pct: body.seller_commission_pct };
+        for (const [k, v] of Object.entries(map)) { if (v !== undefined && v !== "" && v !== null) await sb("site_settings", { method: "POST", prefer: "resolution=merge-duplicates", body: { key: k, value: String(v) } }).catch(() => {}); }
+        await audit("settings_updated", "site_settings", "", {});
+        return json(res, { ok: true });
+      }
+    }
+
     return json(res, { error: "Endpoint not implemented in this deployment: " + path }, 404);
   } catch (e) {
     return json(res, { error: (e && e.message) || "Server error" }, 500);
