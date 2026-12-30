@@ -3,7 +3,7 @@ const state={user:JSON.parse(localStorage.getItem("bro_user")||"null"),token:loc
 localStorage.setItem("bro_guest",state.guest_id);
 const fmtINR=n=>"₹"+Number(n||0).toLocaleString("en-IN",{maximumFractionDigits:0});
 function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("show");setTimeout(()=>t.classList.remove("show"),3200);}
-function apiPath(p){const i=p.indexOf("?");const b=i<0?p:p.slice(0,i);const qs=i<0?"":p.slice(i);const s=b.split("/").filter(Boolean);if(s[0]!=="api"||s.length<=2)return p;const r=s.slice(1);if(r[0]==="products"&&r.length===2)return "/api/product?id="+encodeURIComponent(r[1])+qs;if(r[0]==="orders"&&r.length===3)return "/api/orders-action?id="+encodeURIComponent(r[1])+"&act="+encodeURIComponent(r[2])+qs;if(r[0]==="addresses"&&r.length===2)return "/api/addresses-delete?id="+encodeURIComponent(r[1])+qs;if(r[0]==="seller"&&r[1]==="products"&&r.length===3)return "/api/seller-products?id="+encodeURIComponent(r[2])+qs;if(r[0]==="seller"&&r[1]==="products"&&r.length===4)return "/api/seller-products?id="+encodeURIComponent(r[2])+"&act="+encodeURIComponent(r[3])+qs;return "/api/"+r.join("-")+qs;}
+function apiPath(p){const i=p.indexOf("?");const b=i<0?p:p.slice(0,i);const qs=i<0?"":p.slice(i);const s=b.split("/").filter(Boolean);if(s[0]!=="api"||s.length<=2)return p;const r=s.slice(1);if(r[0]==="products"&&r.length===2)return "/api/product?id="+encodeURIComponent(r[1])+qs;if(r[0]==="orders"&&r.length===3)return "/api/orders-action?id="+encodeURIComponent(r[1])+"&act="+encodeURIComponent(r[2])+qs;if(r[0]==="addresses"&&r.length===2)return "/api/addresses-delete?id="+encodeURIComponent(r[1])+qs;if(r[0]==="seller"&&r[1]==="products"&&r.length===3)return "/api/seller-products?id="+encodeURIComponent(r[2])+qs;if(r[0]==="seller"&&r[1]==="products"&&r.length===4)return "/api/seller-products?id="+encodeURIComponent(r[2])+"&act="+encodeURIComponent(r[3])+qs;if(r[0]==="seller"&&r.length===3&&["shipments","returns","coupons","reviews","staff","tickets"].includes(r[1]))return "/api/seller-"+r[1]+"?id="+encodeURIComponent(r[2])+(qs.startsWith("?")?"&"+qs.slice(1):qs);return "/api/"+r.join("-")+qs;}
 async function api(path,opts={}){
   path=apiPath(path);
   const r=await fetch(path,{method:opts.method||"GET",headers:{"content-type":"application/json",...(state.token?{authorization:"Bearer "+state.token}:{}),"x-guest-id":state.guest_id},body:opts.body?JSON.stringify(opts.body):undefined});
@@ -177,7 +177,7 @@ async function vSellerApply(){
 }
 async function submitApply(e){e.preventDefault();const b={};["store_name","contact","phone","email","gstin","address"].forEach(f=>b[f]=$("#ap_"+f).value);
   try{await api("/api/seller/apply",{method:"POST",body:b});toast("Application submitted for review.");go("account");}catch(err){toast(err.message);}}
-const SP_TABS=[["dashboard","📊 Dashboard"],["products","🛍️ Products"],["inventory","📦 Inventory"],["orders","🧾 Orders"],["earnings","💰 Earnings & Payouts"],["store","🏪 Store Settings"]];
+const SP_TABS=[["dashboard","📊 Dashboard"],["products","🛍️ Products"],["inventory","📦 Inventory"],["orders","🧾 Orders"],["shipping","🚚 Shipping"],["returns","↩️ Returns"],["earnings","💰 Wallet & Payouts"],["marketing","🎟️ Marketing"],["customers","👥 Customers"],["reviews","⭐ Reviews"],["reports","📈 Reports"],["staff","👨‍💼 Staff"],["support","🎧 Support"],["store","🏪 Store"],["notifications","🔔 Notifications"],["settings","⚙️ Settings"]];
 const FULFIL_STATES=["placed","confirmed","processing","ready_to_ship","shipped","out_for_delivery","delivered","cancelled","return_requested","returned","refund_pending","refunded"];
 let spTab="dashboard", spRange="last30", spStatusF="", spSearch="", spEditingId=null, spExistingImages=[];
 function spTabsHtml(){return `<div class="row" style="flex-wrap:wrap;margin:12px 0">${SP_TABS.map(([k,t])=>`<button class="btn ${spTab===k?"":"ghost"}" onclick="setSpTab('${k}')">${t}</button>`).join("")}</div>`;}
@@ -293,6 +293,100 @@ async function vSeller(){
     <div class="panel"><h3>My payout requests</h3><table><tr><th>Amount</th><th>Method</th><th>Status</th><th>Requested</th></tr>${(e.payouts||[]).map(p=>`<tr><td>${fmtINR(p.amount)}</td><td>${esc(p.method||"")}</td><td><span class="badge">${esc(p.status)}</span></td><td>${new Date(p.created_at).toLocaleDateString("en-IN")}</td></tr>`).join("")||"<tr><td colspan='4'>No payout requests yet.</td></tr>"}</table></div>`;
     return;
   }
+  if(spTab==="shipping"){
+    const ships=await api("/api/seller/shipments").catch(()=>[]);
+    $("#app").innerHTML=title+`
+    <div class="panel"><h3>Create shipment</h3><div class="row"><input id="sh_order" placeholder="Order ID (paste from Orders tab)"><input id="sh_carrier" placeholder="Carrier (Shiprocket/DTDC…)" value="Shiprocket"><input id="sh_track" placeholder="Tracking number"><button class="btn" onclick="createShipment()">Create shipment</button></div>
+    <p style="color:var(--muted)">Tracking link auto-generates. Pickup scheduling & labels come from your courier partner (Shiprocket API can be connected later).</p></div>
+    <div class="panel"><h3>Shipments</h3><table><tr><th>Order</th><th>Carrier</th><th>Tracking</th><th>Status</th><th>Cost</th><th>Update</th></tr>
+    ${ships.map(sh=>`<tr><td>${esc(sh.order_number||sh.order_id||"")}</td><td>${esc(sh.carrier||"")}</td><td>${sh.tracking_url?`<a href="${esc(sh.tracking_url)}" target="_blank">${esc(sh.tracking_number||"track")}</a>`:esc(sh.tracking_number||"")}</td><td><span class="badge">${esc(sh.status)}</span></td><td>${fmtINR(sh.shipping_cost)}</td>
+    <td><select id="shst_${sh.id}">${["pending","picked_up","in_transit","out_for_delivery","delivered","failed","returned"].map(s=>`<option ${sh.status===s?"selected":""} value="${s}">${s.replace(/_/g," ")}</option>`).join("")}</select> <button class="btn ghost" onclick="updateShipment('${sh.id}')">Save</button></td></tr>`).join("")||"<tr><td colspan='6'>No shipments yet.</td></tr>"}</table></div>`;
+    return;
+  }
+  if(spTab==="returns"){
+    const rets=await api("/api/seller/returns").catch(()=>[]);
+    $("#app").innerHTML=title+`
+    <div class="panel"><h3>Return requests for my items</h3><p style="color:var(--muted)">Approve → customer ships back → mark received (stock auto-restores) → refunded (refund record created). Escalate disputes from Admin panel.</p>
+    <table><tr><th>Order</th><th>Reason</th><th>Refund</th><th>Status</th><th>Action</th></tr>
+    ${rets.map(r=>`<tr><td>${esc(r.order_number||"")}</td><td>${esc(r.reason||"")}<br><small>${esc(r.seller_note||"")}</small></td><td>${fmtINR(r.refund_amount)}</td><td><span class="badge">${esc(r.status)}</span></td>
+    <td><select id="retst_${r.id}">${["requested","approved","rejected","shipped_back","received","refund_pending","refunded","escalated"].map(s=>`<option ${r.status===s?"selected":""} value="${s}">${s.replace(/_/g," ")}</option>`).join("")}</select> <button class="btn" onclick="updateReturn('${r.id}')">Save</button></td></tr>`).join("")||"<tr><td colspan='5'>No return requests yet.</td></tr>"}</table></div>`;
+    return;
+  }
+  if(spTab==="marketing"){
+    const coupons=await api("/api/seller/coupons").catch(()=>[]);
+    $("#app").innerHTML=title+`
+    <div class="panel"><h3>Create coupon / offer</h3><div class="row"><input id="cp_code" placeholder="CODE e.g. FESTIVE20"><select id="cp_type"><option value="pct">% off</option><option value="value">₹ off</option></select>
+    <input id="cp_val" type="number" placeholder="Value"><input id="cp_min" type="number" placeholder="Min order ₹"><input id="cp_max" type="number" placeholder="Max uses"><input id="cp_exp" type="date">
+    <button class="btn green" onclick="createCoupon()">Create coupon</button></div><p style="color:var(--muted)">Coupons apply at checkout instantly (percentage/min-spend/usage limits enforced by server).</p></div>
+    <div class="panel"><h3>Coupons (marketplace)</h3><table><tr><th>Code</th><th>Type</th><th>Value</th><th>Min</th><th>Used</th><th>Active</th><th></th></tr>
+    ${coupons.map(c=>`<tr><td><b>${esc(c.code)}</b></td><td>${esc(c.offer_type)}</td><td>${c.pct?c.pct+"%":fmtINR(c.value)}</td><td>${fmtINR(c.min_spend)}</td><td>${c.used||0}${c.max_uses?"/"+c.max_uses:""}</td><td>${c.active?"Yes":"No"}</td><td><button class="btn ghost" onclick="toggleCoupon('${c.id}',${!c.active})">${c.active?"Deactivate":"Activate"}</button></td></tr>`).join("")||"<tr><td colspan='7'>No coupons yet.</td></tr>"}</table></div>`;
+    return;
+  }
+  if(spTab==="customers"){
+    const custs=await api("/api/seller/customers").catch(()=>[]);
+    $("#app").innerHTML=title+`<div class="panel"><h3>My customers (only people who bought from my store)</h3><table><tr><th>Name</th><th>Phone</th><th>City/State</th><th>Orders</th><th>Spent</th><th>Last order</th></tr>
+    ${(custs||[]).map(c=>`<tr><td>${esc(c.name||c.user_id)}</td><td>${esc(c.phone||"")}</td><td>${esc(c.city||"")}, ${esc(c.state||"")} ${esc(c.pin||"")}</td><td>${c.orders}</td><td>${fmtINR(c.spent)}</td><td>${new Date(c.last_order_at).toLocaleDateString("en-IN")}</td></tr>`).join("")||"<tr><td colspan='6'>No customers yet.</td></tr>"}</table></div>`;
+    return;
+  }
+  if(spTab==="reviews"){
+    const revs=await api("/api/seller/reviews").catch(()=>[]);
+    $("#app").innerHTML=title+`<div class="panel"><h3>Reviews on my products</h3><p style="color:var(--muted)">You can reply publicly — reviews themselves cannot be edited or deleted.</p>
+    ${(revs||[]).map(r=>`<div style="border-bottom:1px solid #eee;padding:10px 0"><b>${"★".repeat(r.rating||0)}</b> ${esc(r.product_title||"")} · ${new Date(r.created_at).toLocaleDateString("en-IN")}<br><p>${esc(r.text||"")}</p>${r.seller_reply?`<p style="color:#146c43"><b>Your reply:</b> ${esc(r.seller_reply)}</p>`:`<div class="row"><input id="rvrep_${r.id}" placeholder="Reply to this review…" style="flex:1"><button class="btn" onclick="replyReview('${r.id}')">Reply</button></div>`}</div>`).join("")||"<p>No reviews yet.</p>"}</div>`;
+    return;
+  }
+  if(spTab==="reports"){
+    const rep=await api("/api/seller/reports?days=30").catch(()=>({daily:[],products:[]}));
+    $("#app").innerHTML=title+`
+    <div class="panel"><h3>Sales report — last 30 days</h3>${barChart((rep.daily||[]).map(d=>({date:d.date,revenue:d.revenue})))}
+    <button class="btn" onclick="downloadReportCsv()">⬇ Download CSV report</button> <button class="btn ghost" onclick="window.print()">🖨 Print / PDF</button></div>
+    <div class="panel"><h3>Product performance</h3><table><tr><th>Product</th><th>Qty sold</th><th>Revenue</th></tr>${(rep.products||[]).map(p=>`<tr><td>${esc(p.title)}</td><td>${p.qty}</td><td>${fmtINR(p.revenue)}</td></tr>`).join("")||"<tr><td colspan='3'>No sales in this period.</td></tr>"}</table></div>`;
+    return;
+  }
+  if(spTab==="staff"){
+    const staff=await api("/api/seller/staff").catch(()=>[]);
+    $("#app").innerHTML=title+`
+    <div class="panel"><h3>Add staff member</h3><div class="row"><input id="stf_name" placeholder="Name"><input id="stf_email" placeholder="Email">
+    <select id="stf_role"><option value="manager">Store Manager</option><option value="product_manager">Product Manager</option><option value="order_manager">Order Manager</option><option value="inventory_manager">Inventory Manager</option><option value="finance_viewer">Finance Viewer</option><option value="support">Customer Support</option><option value="staff">Staff</option></select>
+    <button class="btn" onclick="addStaff()">Add staff</button></div><p style="color:var(--muted)">Finance Viewer can see earnings only. Sensitive data (bank, passwords) stays owner-only.</p></div>
+    <div class="panel"><h3>Staff</h3><table><tr><th>Name</th><th>Email</th><th>Role</th><th>Active</th><th></th></tr>
+    ${(staff||[]).map(s=>`<tr><td>${esc(s.name||"")}</td><td>${esc(s.email)}</td><td>${esc(s.role)}</td><td>${s.active?"Yes":"No"}</td><td><button class="btn ghost" onclick="toggleStaff('${s.id}',${!s.active})">${s.active?"Deactivate":"Activate"}</button></td></tr>`).join("")||"<tr><td colspan='5'>No staff yet — you (owner) manage everything.</td></tr>"}</table></div>`;
+    return;
+  }
+  if(spTab==="support"){
+    const tickets=await api("/api/seller/tickets").catch(()=>[]);
+    $("#app").innerHTML=title+`
+    <div class="panel"><h3>Create support ticket</h3><div class="row"><input id="tk_sub" placeholder="Subject" style="flex:1"><select id="tk_cat"><option value="general">General</option><option value="payout">Payout</option><option value="order">Order issue</option><option value="product">Product</option><option value="complaint">Complaint</option></select>
+    <select id="tk_pri"><option value="normal">Normal</option><option value="high">High</option><option value="low">Low</option></select></div>
+    <textarea id="tk_body" rows="3" style="width:100%;margin-top:8px" placeholder="Describe your issue…"></textarea>
+    <button class="btn green" onclick="createTicket()">Open ticket</button></div>
+    <div class="panel"><h3>My tickets</h3>${tickets.map(t=>`<div style="border-bottom:1px solid #eee;padding:10px 0"><b>${esc(t.subject)}</b> <span class="badge">${esc(t.status)}</span> <span class="badge">${esc(t.priority)}</span><br><small>${esc(t.category)} · ${new Date(t.created_at).toLocaleString("en-IN")}</small>
+    <div class="row" style="margin-top:6px"><input id="tkrep_${t.id}" placeholder="Reply…" style="flex:1"><button class="btn ghost" onclick="replyTicket('${t.id}')">Reply</button></div></div>`).join("")||"<p>No tickets yet.</p>"}</div>`;
+    return;
+  }
+  if(spTab==="notifications"){
+    const n=await api("/api/seller/notifications").catch(()=>({notifications:[],unread:0}));
+    $("#app").innerHTML=title+`<div class="panel"><h3>Notifications ${n.unread?`(${n.unread} unread)`:""}</h3>
+    <button class="btn ghost" onclick="markAllRead()">Mark all read</button>
+    ${(n.notifications||[]).map(x=>`<div style="border-bottom:1px solid #eee;padding:10px 0;${x.is_read?"":"background:#f0f7ff"}"><b>${esc(x.title)}</b> <span class="badge">${esc(x.type)}</span><br>${esc(x.body||"")}<br><small>${new Date(x.created_at).toLocaleString("en-IN")}</small> ${x.is_read?"":`<button class="btn ghost" onclick="markRead('${x.id}')">Mark read</button>`}</div>`).join("")||"<p>No notifications yet — new orders, payouts, returns and low-stock alerts will appear here.</p>"}</div>`;
+    return;
+  }
+  if(spTab==="settings"){
+    const sec=await api("/api/seller/security").catch(()=>null);
+    const docs=await api("/api/seller/documents").catch(()=>[]);
+    $("#app").innerHTML=title+`
+    <div class="panel"><h3>Security</h3><p>Signed in as <b>${esc(sec?.user?.email||state.user.email||"")}</b> · Role: ${esc(sec?.user?.role||"")}</p>
+    <label>New password<input id="sec_pw" type="password" style="width:100%"></label>
+    <button class="btn" onclick="changePassword()">Change password</button>
+    <p style="color:var(--muted)">${esc(sec?.note||"")}</p>
+    <button class="btn ghost" onclick="logout()">Logout</button> <button class="btn ghost" onclick="toast('For account deletion, contact support — your data is preserved for order records.')">Request account deletion</button></div>
+    <div class="panel"><h3>KYC documents</h3><p style="color:var(--muted)">Upload ID/bank documents here (also in Store Settings). Admin verifies them.</p>
+    <label>Pick file<input type="file" accept="image/*,.pdf" id="kyc_file2"></label> <button class="btn" onclick="uploadKycDoc()">Upload document</button>
+    ${(docs||[]).map(d=>`<p>📄 ${esc(d.file_name||d.kind)} — <span class="badge">${esc(d.status)}</span> <small>${new Date(d.created_at).toLocaleDateString("en-IN")}</small></p>`).join("")||"<p>No documents uploaded yet.</p>"}</div>
+    <div class="panel"><h3>Help & FAQ</h3><p><b>How do payouts work?</b> Earnings = sales − 10% commission. Request from Wallet tab (min threshold), admin approves & pays to your bank.</p>
+    <p><b>Photos rule?</b> Every product needs 3–12 photos. <b>Orders?</b> Update fulfillment status + tracking from Orders tab.</p>
+    <p><b>Need help?</b> Open a ticket from the Support tab above.</p></div>`;
+    return;
+  }
   // store settings
   const st=(await api("/api/seller/store").catch(()=>({seller:null}))).seller||{};
   $("#app").innerHTML=title+`
@@ -309,6 +403,11 @@ async function vSeller(){
   <div class="row"><label>Bank name<input id="st_bank" value="${esc(st.bank_name||"")}"></label><label>Account holder<input id="st_accname" value="${esc(st.bank_account_name||"")}"></label>
   <label>Account number<input id="st_accnum" placeholder="Leave blank to keep saved number"></label><label>IFSC<input id="st_ifsc" value="${esc(st.bank_ifsc||"")}"></label></div>
   <label>Logo URL (optional, existing photo links work)<input id="st_logo" value="${esc(st.logo_url||"")}"></label>
+  <label>Banner URL<input id="st_banner" value="${esc(st.banner_url||"")}"></label>
+  <div class="row"><label>Business hours<input id="st_hours" value="${esc(st.business_hours||"")}" placeholder="Mon-Sat 10am-7pm"></label><label>Social links (JSON)<input id="st_social" value="${esc(typeof st.social_links==="string"?st.social_links:JSON.stringify(st.social_links||{}))}" placeholder='{"instagram":"..."}'></label></div>
+  <label>Return policy<textarea id="st_retpol" rows="2" style="width:100%">${esc(st.return_policy||"")}</textarea></label>
+  <label>Shipping policy<textarea id="st_shipol" rows="2" style="width:100%">${esc(st.shipping_policy||"")}</textarea></label>
+  <div class="row"><label>SEO title<input id="st_seot" value="${esc(st.seo_title||"")}"></label><label>SEO description<input id="st_seod" value="${esc(st.seo_description||"")}"></label></div>
   <button class="btn green" style="margin-top:10px">Save store settings</button></form></div>
   <div class="panel"><h3>Account</h3><p>Status: <span class="badge">${esc(st.status||"")}</span> · Commission: ${st.commission_pct||10}% · Store slug: ${esc(st.slug||"")}</p>
   <p style="color:var(--muted)">Sign out: <button class="btn ghost" onclick="logout()">Logout</button></p></div>`;
@@ -353,7 +452,7 @@ async function openMessages(orderId){try{const msgs=await api("/api/seller/messa
 async function sendSellerMessage(orderId){try{const b=$("#msg_body")?.value||"";await api("/api/seller/messages",{method:"POST",body:{order_id:orderId,body:b}});toast("Message sent.");openMessages(orderId);}catch(e){toast(e.message);}}
 async function requestPayout(){try{await api("/api/seller/payouts/request",{method:"POST",body:{amount:+$("#po_amt").value,method:$("#po_method").value}});toast("Payout requested. Admin will review.");go("seller");}catch(e){toast(e.message);}}
 async function saveStore(e){e.preventDefault();try{let kycUrl="";const kf=$("#st_kyc_file")?.files[0];if(kf){const data=await compressImage(kf).catch(async()=>{const r=new FileReader();return await new Promise(res=>{r.onload=()=>res(String(r.result).split(",")[1]);r.readAsDataURL(kf);});});const up=await api("/api/images/upload",{method:"POST",body:{filename:kf.name,data_base64:data}});kycUrl=up.url;}
-  const body={store_name:$("#st_name").value,description:$("#st_desc").value,phone:$("#st_phone").value,email:$("#st_email").value,address:$("#st_addr").value,gstin:$("#st_gstin").value,pan:$("#st_pan").value,payout_threshold:+$("#st_thr").value,bank_name:$("#st_bank").value,bank_account_name:$("#st_accname").value,bank_ifsc:$("#st_ifsc").value,logo_url:$("#st_logo").value};const acc=$("#st_accnum").value;if(acc)body.bank_account_number=acc;if(kycUrl)body.kyc_document_url=kycUrl;
+  const body={store_name:$("#st_name").value,description:$("#st_desc").value,phone:$("#st_phone").value,email:$("#st_email").value,address:$("#st_addr").value,gstin:$("#st_gstin").value,pan:$("#st_pan").value,payout_threshold:+$("#st_thr").value,bank_name:$("#st_bank").value,bank_account_name:$("#st_accname").value,bank_ifsc:$("#st_ifsc").value,logo_url:$("#st_logo").value,banner_url:$("#st_banner")?.value||"",business_hours:$("#st_hours")?.value||"",return_policy:$("#st_retpol")?.value||"",shipping_policy:$("#st_shipol")?.value||"",seo_title:$("#st_seot")?.value||"",seo_description:$("#st_seod")?.value||"",social_links:$("#st_social")?.value||"{}"};const acc=$("#st_accnum").value;if(acc)body.bank_account_number=acc;if(kycUrl)body.kyc_document_url=kycUrl;
   await api("/api/seller/store",{method:"POST",body});toast("Store settings saved.");}catch(e){toast(e.message);}}
 function compressImage(file){return new Promise((res,rej)=>{const img=new Image();const url=URL.createObjectURL(file);img.onload=()=>{const max=1200;const sc=Math.min(1,max/Math.max(img.width,img.height));const c=document.createElement("canvas");c.width=Math.round(img.width*sc);c.height=Math.round(img.height*sc);c.getContext("2d").drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);res(c.toDataURL("image/jpeg",0.82).split(",")[1]);};img.onerror=rej;img.src=url;});}
 async function uploadProductPhotos(){
@@ -370,9 +469,28 @@ async function editProduct(id,title,price,stock,status){const np=prompt("New pri
   try{await api("/api/seller/products/"+id,{method:"POST",body:{title,price:+np,stock:+ns,status}});toast("Updated.");vSeller();}catch(e){toast(e.message);}}
 async function vAdmin(){
   if(!state.user||state.user.role!=="admin"){$("#app").innerHTML=`<div class="err">Admin access required. Sign in with an admin account.</div>`;return;}
-  const [stats,apps,orders,payments,audit]=await Promise.all(["stats","applications","orders","payments","audit"].map(x=>api("/api/admin/"+x).catch(()=>x==="stats"?{}:[])));
+  const [stats,apps,orders,payments,audit,sellers,payouts,returnsList,tickets,admProducts]=await Promise.all(["stats","applications","orders","payments","audit","sellers","payouts","returns","tickets","products"].map(x=>api("/api/admin/"+x).catch(()=>x==="stats"?{}:[])));
   $("#app").innerHTML=`<h1>Admin</h1>
   <div class="row">${[["Users",stats.users],["Products",stats.products],["Orders",stats.orders],["Approved sellers",stats.sellers],["Pending applications",stats.pending_apps],["Revenue (paid) ₹",stats.revenue_k]].map(([t,v])=>`<div class="panel" style="min-width:150px"><b style="font-size:24px">${v??0}</b><br>${t}</div>`).join("")}</div>
+  <div class="panel"><h3>Sellers</h3><table><tr><th>Store</th><th>Status</th><th>KYC</th><th>Bank</th><th>Products</th><th>Revenue</th><th>Commission %</th><th>Documents</th><th>Action</th></tr>
+  ${(sellers||[]).map(s=>`<tr><td><b>${esc(s.store_name||"")}</b><br><small>${esc(s.slug||"")}</small></td><td><span class="badge">${esc(s.status||"")}</span></td><td>${esc(s.kyc_status||"pending")}${s.rejection_reason?`<br><small>${esc(s.rejection_reason)}</small>`:""}</td><td>${s.bank_verified?"✅ "+esc(s.bank_name||"")+" "+esc(s.bank_account_number||""):"—"}</td><td>${s.product_count||0}</td><td>${fmtINR(s.revenue)}</td>
+  <td><input id="admcomm_${s.id}" type="number" step="0.5" min="0" max="50" value="${s.commission_pct||10}" style="width:60px"> <button class="btn ghost" onclick="adminSetCommission('${s.id}')">Set</button></td>
+  <td>${(s.documents||[]).map(d=>`<a href="${esc(d.url)}" target="_blank">${esc(d.file_name||d.kind)}</a> (${esc(d.status)}) <button class="btn ghost" onclick="adminSellerAct('documents/review','${d.id}',{status:'verified'})">Verify</button> <button class="btn ghost" onclick="adminSellerAct('documents/review','${d.id}',{status:'rejected'})">Reject</button><br>`).join("")||"—"}</td>
+  <td>${s.status==="suspended"?`<button class="btn green" onclick="adminSellerAct('sellers/activate','${s.id}')">Activate</button>`:`<button class="btn ghost" onclick="adminSellerAct('sellers/suspend','${s.id}')">Suspend</button>`}
+  ${s.kyc_status!=="verified"?`<button class="btn ghost" onclick="adminSellerAct('sellers/kyc','${s.id}',{status:'verified'})">KYC OK</button> <button class="btn ghost" onclick="adminSellerAct('sellers/kyc','${s.id}',{status:'rejected',reason:prompt('Rejection reason')||''})">KYC Reject</button>`:""}
+  ${!s.bank_verified?`<button class="btn ghost" onclick="adminSellerAct('sellers/bank-verify','${s.id}')">Verify bank</button>`:""}</td></tr>`).join("")||"<tr><td colspan='9'>No sellers yet.</td></tr>"}</table></div>
+  <div class="panel"><h3>Payouts</h3><table><tr><th>Seller</th><th>Amount</th><th>Status</th><th>Requested</th><th>Action</th></tr>
+  ${(payouts||[]).map(p=>`<tr><td>${esc(p.seller_id||"").slice(0,8)}…</td><td>${fmtINR(p.amount)}</td><td><span class="badge">${esc(p.status)}</span>${p.note?`<br><small>${esc(p.note)}</small>`:""}</td><td>${new Date(p.created_at).toLocaleString("en-IN")}</td>
+  <td>${p.status==="paid"?"—":`<button class="btn ghost" onclick="adminPayoutAct('${p.id}','approve')">Approve</button> <button class="btn green" onclick="adminPayoutAct('${p.id}','paid')">Mark paid</button> <button class="btn ghost" onclick="adminPayoutAct('${p.id}','reject')">Reject</button>`}</td></tr>`).join("")||"<tr><td colspan='5'>No payout requests.</td></tr>"}</table></div>
+  <div class="panel"><h3>Products (review)</h3><table><tr><th>Title</th><th>Seller</th><th>Status</th><th>Price</th><th>Action</th></tr>
+  ${(admProducts||[]).map(p=>`<tr><td>${esc(p.title)}</td><td>${esc(p.seller_name||"")}</td><td><span class="badge">${esc(p.status)}</span>${p.active===false?" (inactive)":""}</td><td>${fmtINR(p.price)}</td>
+  <td><button class="btn green" onclick="adminSellerAct('products/review','${p.id}',{action:'approve'})">Approve</button> <button class="btn ghost" onclick="adminSellerAct('products/review','${p.id}',{action:'reject',reason:prompt('Rejection reason')||''})">Reject</button></td></tr>`).join("")||"<tr><td colspan='5'>No products.</td></tr>"}</table></div>
+  <div class="panel"><h3>Returns & disputes</h3><table><tr><th>Order</th><th>Reason</th><th>Refund</th><th>Status</th><th>Action</th></tr>
+  ${(returnsList||[]).map(r=>`<tr><td>${esc(r.order_id||"").slice(0,8)}…</td><td>${esc(r.reason||"")}</td><td>${fmtINR(r.refund_amount)}</td><td><span class="badge">${esc(r.status)}</span>${r.admin_note?`<br><small>${esc(r.admin_note)}</small>`:""}</td>
+  <td><button class="btn green" onclick="adminSellerAct('returns/action','${r.id}',{action:'approve_refund'})">Approve refund</button> <button class="btn ghost" onclick="adminSellerAct('returns/action','${r.id}',{action:'reject',admin_note:prompt('Note')||''})">Reject</button> <button class="btn ghost" onclick="adminSellerAct('returns/action','${r.id}',{action:'escalate_resolve'})">Resolve received</button></td></tr>`).join("")||"<tr><td colspan='5'>No returns.</td></tr>"}</table></div>
+  <div class="panel"><h3>Support tickets</h3>${(tickets||[]).map(t=>`<div style="border-bottom:1px solid #eee;padding:8px 0"><b>${esc(t.subject)}</b> <span class="badge">${esc(t.status)}</span> <span class="badge">${esc(t.priority)}</span><br><small>${esc(t.category)} · seller ${esc(t.seller_id||"").slice(0,8)}…</small>
+  <div class="row" style="margin-top:6px"><input id="admtk_${t.id}" placeholder="Reply to seller…" style="flex:1"><select id="admtks_${t.id}"><option value="">Keep status</option><option value="in_progress">in_progress</option><option value="resolved">resolved</option><option value="closed">closed</option></select><button class="btn" onclick="adminReplyTicket('${t.id}')">Reply</button></div></div>`).join("")||"<p>No tickets.</p>"}</div>
+  <div class="panel"><h3>Announcement to all sellers</h3><div class="row"><input id="adm_ann_title" placeholder="Title e.g. Festival sale starts Friday" style="flex:1"><input id="adm_ann_body" placeholder="Details (optional)" style="flex:2"><button class="btn" onclick="adminBroadcast()">Send announcement</button></div></div>
   <div class="panel"><h3>Seller applications</h3><table><tr><th>Store</th><th>Contact</th><th>Status</th><th>Action</th></tr>
   ${apps.map(a=>`<tr><td>${esc(a.store_name)}</td><td>${esc(a.contact)} · ${esc(a.email||"")} · ${esc(a.phone||"")}</td><td><span class="badge">${esc(a.status)}</span></td><td>${a.status==="pending"?`<button class="btn green" onclick="adminAct('applications/approve','${a.id}')">Approve</button> <button class="btn ghost" onclick="adminAct('applications/reject','${a.id}')">Reject</button>`:""}</td></tr>`).join("")||"<tr><td colspan='4'>No applications.</td></tr>"}</table></div>
   <div class="panel"><h3>Orders</h3><table><tr><th>Order</th><th>Customer</th><th>Total</th><th>Status</th><th>Change (audited)</th></tr>
@@ -388,6 +506,26 @@ async function vAdmin(){
 async function adminAct(path,id){try{await api("/api/admin/"+path,{method:"POST",body:{id}});toast("Done.");vAdmin();}catch(e){toast(e.message);}}
 async function adminOrderStatus(id,status){try{await api("/api/admin/orders/status",{method:"POST",body:{order_id:id,status,reason:"admin panel"}});toast("Order → "+status);vAdmin();}catch(e){toast(e.message);}}
 async function saveSettings(){try{await api("/api/admin/settings",{method:"POST",body:{free_shipping_above:$("#set_free").value,shipping_fee:$("#set_ship").value,cod_max:$("#set_cod").value,seller_commission_pct:$("#set_comm").value}});toast("Settings saved.");}catch(e){toast(e.message);}}
+async function createShipment(){try{const order_id=$("#sh_order").value.trim();if(!order_id){toast("Paste an Order ID first (from Orders tab).");return;}await api("/api/seller/shipments",{method:"POST",body:{order_id,tracking_number:$("#sh_track").value.trim(),carrier:$("#sh_carrier").value.trim()||"Shiprocket"}});toast("Shipment created.");go("seller");}catch(e){toast(e.message);}}
+async function updateShipment(id){try{await api("/api/seller/shipments/"+id,{method:"POST",body:{status:$("#shst_"+id).value}});toast("Shipment updated.");go("seller");}catch(e){toast(e.message);}}
+async function updateReturn(id){try{await api("/api/seller/returns/"+id,{method:"POST",body:{status:$("#retst_"+id).value}});toast("Return updated.");go("seller");}catch(e){toast(e.message);}}
+async function createCoupon(){try{const type=$("#cp_type").value,val=+$("#cp_val").value||0;if(!$("#cp_code").value.trim()||!val){toast("Code and value are required.");return;}await api("/api/seller/coupons",{method:"POST",body:{code:$("#cp_code").value.trim(),offer_type:type,pct:type==="pct"?val:0,value:type==="value"?val:0,min_spend:+$("#cp_min").value||0,max_uses:+$("#cp_max").value||null,expires_at:$("#cp_exp").value||null}});toast("Coupon created.");go("seller");}catch(e){toast(e.message);}}
+async function toggleCoupon(id,active){try{await api("/api/seller/coupons/"+id,{method:"POST",body:{active}});toast("Coupon updated.");go("seller");}catch(e){toast(e.message);}}
+async function replyReview(id){try{const reply=$("#rvrep_"+id).value.trim();if(!reply){toast("Write a reply first.");return;}await api("/api/seller/reviews/"+id,{method:"POST",body:{reply}});toast("Reply posted.");go("seller");}catch(e){toast(e.message);}}
+async function downloadReportCsv(){try{const r=await api("/api/seller/reports?days=30");const blob=new Blob([r.csv||"date,revenue,orders,qty\n"],{type:"text/csv"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="broshop-sales-report-30days.csv";a.click();URL.revokeObjectURL(a.href);}catch(e){toast(e.message);}}
+async function addStaff(){try{if(!$("#stf_email").value.trim()){toast("Staff email is required.");return;}await api("/api/seller/staff",{method:"POST",body:{name:$("#stf_name").value,email:$("#stf_email").value.trim(),role:$("#stf_role").value}});toast("Staff added.");go("seller");}catch(e){toast(e.message);}}
+async function toggleStaff(id,active){try{await api("/api/seller/staff/"+id,{method:"POST",body:{active}});toast("Staff updated.");go("seller");}catch(e){toast(e.message);}}
+async function createTicket(){try{if(!$("#tk_sub").value.trim()){toast("Subject is required.");return;}await api("/api/seller/tickets",{method:"POST",body:{subject:$("#tk_sub").value,category:$("#tk_cat").value,priority:$("#tk_pri").value,body:$("#tk_body").value}});toast("Ticket opened.");go("seller");}catch(e){toast(e.message);}}
+async function replyTicket(id){try{const body=$("#tkrep_"+id).value.trim();if(!body){toast("Write a message first.");return;}await api("/api/seller/tickets/"+id,{method:"POST",body:{body}});toast("Reply sent.");go("seller");}catch(e){toast(e.message);}}
+async function markAllRead(){try{await api("/api/seller/notifications/read",{method:"POST",body:{}});toast("All marked read.");go("seller");}catch(e){toast(e.message);}}
+async function markRead(id){try{await api("/api/seller/notifications/read",{method:"POST",body:{id}});go("seller");}catch(e){toast(e.message);}}
+async function changePassword(){try{const pw=$("#sec_pw").value;if(!pw||pw.length<6){toast("Password must be at least 6 characters.");return;}await api("/api/seller/security/password",{method:"POST",body:{new_password:pw}});toast("Password changed.");$("#sec_pw").value="";}catch(e){toast(e.message);}}
+async function uploadKycDoc(){try{const f=$("#kyc_file2")?.files[0];if(!f){toast("Pick a file first.");return;}let data;try{data=await compressImage(f);}catch(e){const r=new FileReader();data=await new Promise(res=>{r.onload=()=>res(String(r.result).split(",")[1]);r.readAsDataURL(f);});}const up=await api("/api/images/upload",{method:"POST",body:{filename:f.name,data_base64:data}});await api("/api/seller/documents",{method:"POST",body:{url:up.url,kind:"kyc",file_name:f.name}});toast("Document uploaded. Admin will verify it.");go("seller");}catch(e){toast(e.message);}}
+async function adminSellerAct(path,id,extra){try{await api("/api/admin/"+path,{method:"POST",body:{id,...(extra||{})}});toast("Done.");vAdmin();}catch(e){toast(e.message);}}
+async function adminPayoutAct(id,status){try{await api("/api/admin/payouts/"+status,{method:"POST",body:{id}});toast("Payout "+status+".");vAdmin();}catch(e){toast(e.message);}}
+async function adminSetCommission(id){const el=$("#admcomm_"+id);const v=el?parseFloat(el.value):NaN;if(isNaN(v)||v<0||v>50){toast("Commission must be 0-50%.");return;}try{await api("/api/admin/sellers/commission",{method:"POST",body:{id,commission_pct:v}});toast("Commission updated.");vAdmin();}catch(e){toast(e.message);}}
+async function adminBroadcast(){try{const title=$("#adm_ann_title").value.trim(),body=$("#adm_ann_body").value.trim();if(!title){toast("Announcement title is required.");return;}const r=await api("/api/admin/announce",{method:"POST",body:{title,body}});toast("Sent to "+(r.sent||0)+" seller(s).");}catch(e){toast(e.message);}}
+async function adminReplyTicket(id){try{await api("/api/admin/tickets/"+id,{method:"POST",body:{body:$("#admtk_"+id)?.value||"",status:$("#admtks_"+id)?.value||""}});toast("Reply sent.");vAdmin();}catch(e){toast(e.message);}}
 
 // URL state (PRD: preserve search/filter in URL)
 function syncUrl(){const u=new URLSearchParams();if(state.view) u.set("view",state.view);if(state.cat)u.set("category",state.cat);if(state.q)u.set("q",state.q);if(state.sort!=="new")u.set("sort",state.sort);history.replaceState(null,"","?"+u);}
