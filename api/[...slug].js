@@ -385,17 +385,17 @@ export default async function handler(req, res) {
     if (path === "seller/products" && method === "POST") {
       if (!me) return json(res, { error: "Sign in required." }, 401);
       const mine = await sb(`sellers?user_id=eq.${me.id}&select=id`);
-      if (!mine[0]) return json(res, { error: "Seller account not found. Apply first and wait for approval." }, 403);
+      if (!mine[0] && me.role !== "admin") return json(res, { error: "Seller account not found. Apply first and wait for approval." }, 403);
+      const imgUrls = Array.isArray(body.image_urls) ? body.image_urls.filter(Boolean) : [];
+      if (imgUrls.length < 3) return json(res, { error: "Seller products need at least 3 photos. Please upload 3 to 12 photos." }, 400);
+      if (imgUrls.length > 12) return json(res, { error: "Maximum 12 photos allowed per product." }, 400);
       const slug = (body.title || "product").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") + "-" + String(Date.now()).slice(-4);
-      const rows = await sb("products", { method: "POST", body: { owner_type: "seller", seller_id: mine[0].id, title: body.title, slug, description: body.description || "", status: body.status === "draft" ? "draft" : "published", price: Number(body.price) || 0, compare_at: body.compare_at ? Number(body.compare_at) : null, sku: "BS-" + slug.slice(0, 12).toUpperCase(), active: true } });
+      const rows = await sb("products", { method: "POST", body: { owner_type: "seller", seller_id: mine[0] ? mine[0].id : null, title: body.title, slug, description: body.description || "", status: body.status === "draft" ? "draft" : "published", price: Number(body.price) || 0, compare_at: body.compare_at ? Number(body.compare_at) : null, sku: "BS-" + slug.slice(0, 12).toUpperCase(), active: true } });
       const prod = rows[0];
       if (prod) {
         await sb("inventory", { method: "POST", body: { product_id: prod.id, available: Math.max(0, +body.stock || 0) } }).catch(() => {});
-        const urls = [];
-        if (Array.isArray(body.image_urls)) urls.push(...body.image_urls.slice(0, 5));
-        if (body.image_url) urls.push(body.image_url);
-        for (let i = 0; i < urls.length; i++) {
-          await sb("product_images", { method: "POST", body: { product_id: prod.id, url: urls[i], alt_text: prod.title, sort_order: i } }).catch(() => {});
+        for (let i = 0; i < imgUrls.length; i++) {
+          await sb("product_images", { method: "POST", body: { product_id: prod.id, url: imgUrls[i], alt_text: prod.title, sort_order: i } }).catch(() => {});
         }
       }
       return json(res, prod || { ok: true });
@@ -408,8 +408,10 @@ export default async function handler(req, res) {
       const rows = await sb(`products?id=eq.${id}&${cond}`, { method: "PATCH", body: { title: body.title, price: Number(body.price) || 0, status: body.status === "draft" ? "draft" : "published" } }).catch(() => []);
       if (body.stock !== undefined) await sb(`inventory?product_id=eq.${id}`, { method: "PATCH", body: { available: Math.max(0, +body.stock || 0) } }).catch(() => {});
       if (Array.isArray(body.image_urls) && body.image_urls.length) {
+        if (body.image_urls.length < 3) return json(res, { error: "Seller products need at least 3 photos." }, 400);
+        if (body.image_urls.length > 12) return json(res, { error: "Maximum 12 photos allowed per product." }, 400);
         await sb(`product_images?product_id=eq.${id}`, { method: "DELETE" }).catch(() => {});
-        for (let i = 0; i < Math.min(5, body.image_urls.length); i++) {
+        for (let i = 0; i < Math.min(12, body.image_urls.length); i++) {
           await sb("product_images", { method: "POST", body: { product_id: id, url: body.image_urls[i], alt_text: body.title || "", sort_order: i } }).catch(() => {});
         }
       }
