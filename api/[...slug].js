@@ -71,6 +71,7 @@ export default async function handler(req, res) {
       else if (path === "orders-action") path = "orders/" + encodeURIComponent(_q.get("id") || "") + "/" + (_q.get("act") || "");
       else if (path === "addresses-delete") path = "addresses/" + encodeURIComponent(_q.get("id") || "");
       else if (path === "seller-products" && method === "POST" && _q.get("id")) path = "seller/products/" + encodeURIComponent(_q.get("id")) + (_q.get("act") ? "/" + encodeURIComponent(_q.get("act")) : "");
+      else if (method === "POST" && _q.get("id") && ["seller-shipments","seller-returns","seller-coupons","seller-reviews","seller-staff","seller-tickets"].includes(path)) path = path.replace("-", "/") + "/" + encodeURIComponent(_q.get("id"));
       else if (path.includes("-")) path = path.replace(/-/g, "/");
     }
     let body = {};
@@ -287,8 +288,11 @@ export default async function handler(req, res) {
     }
     if (path === "admin/stats" && method === "GET") {
       if (!me || me.role !== "admin") return json(res, { error: "Admin access required." }, 403);
-      const count = async (t) => { const r = await sb(`${t}?select=id`); return r.length; };
-      return json(res, { users: await count("profiles").catch(() => 0), products: await count("products").catch(() => 0), orders: await count("orders").catch(() => 0), sellers: 1, pending_apps: 0, revenue_k: 0 });
+      const count = async (q) => { const r = await sb(q); return r.length; };
+      const revRows = await sb("orders?status=eq.paid&select=total").catch(() => []);
+      const sellersAll = await sb("sellers?select=id,status").catch(() => []);
+      const pendApps = await sb("seller_applications?status=eq.pending&select=id").catch(() => []);
+      return json(res, { users: await count("profiles?select=id").catch(() => 0), products: await count("products?select=id").catch(() => 0), orders: await count("orders?select=id").catch(() => 0), sellers: sellersAll.filter((s) => s.status === "approved").length, pending_apps: pendApps.length, revenue_k: Math.round(revRows.reduce((a,o)=>a+Number(o.total||0),0)*100)/100 });
     }
     // ---- Extra endpoints used by the storefront ----
     if (path === "profile" && method === "POST") {
@@ -502,7 +506,8 @@ export default async function handler(req, res) {
     if (path === "seller/store" && method === "POST") {
       const s = await sellerGuard(res); if (s === null && !me) return; if (!s) return json(res, { error: "Seller account required." }, 403);
       const patch = {};
-      ["store_name","description","phone","email","address","gstin","pan","logo_url","banner_url","bank_name","bank_account_name","bank_ifsc"].forEach((f) => { if (body[f] !== undefined) patch[f] = body[f]; });
+      ["store_name","description","phone","email","address","gstin","pan","logo_url","banner_url","bank_name","bank_account_name","bank_ifsc","business_hours","return_policy","shipping_policy","seo_title","seo_description"].forEach((f) => { if (body[f] !== undefined) patch[f] = body[f]; });
+      if (body.social_links !== undefined) patch.social_links = typeof body.social_links === "string" ? (()=>{try{return JSON.parse(body.social_links)||{};}catch{return{};}})() : (body.social_links || {});
       if (body.bank_account_number) patch.bank_account_number = String(body.bank_account_number).replace(/\D/g, "");
       if (body.payout_threshold !== undefined) patch.payout_threshold = Number(body.payout_threshold) || 500;
       if (body.kyc_document_url) { patch.kyc_document_url = body.kyc_document_url; if (s.kyc_status === "pending") patch.kyc_status = "submitted"; }
@@ -744,6 +749,304 @@ export default async function handler(req, res) {
       return json(res, out);
     }
 
+    const notifySeller = async (sellerId, type, title, bodyText, linkView) => {
+      if (!sellerId) return;
+      await sb("seller_notifications", { method: "POST", body: { seller_id: sellerId, type, title, body: bodyText || "", link_view: linkView || "seller" } }).catch(() => {});
+    };
+
+    if (path === "seller/shipments" && method === "GET") {
+      const s = await sellerGuard(res); if (s === null && !me) return; if (!s && me.role !== "admin") return;
+      const rows = await sb(`shipments?${s ? `seller_id=eq.${s.id}&` : ""}order=created_at.desc&limit=100`).catch(() => []);
+      const out = [];
+      for (const sh of rows) {
+        const o = (await sb(`orders?id=eq.${sh.order_id}&select=order_number,status,address_snapshot`).catch(() => []))[0] || {};
+        out.push({ ...sh, order_number: o.order_number || "", order_status: o.status || "", address: o.address_snapshot || null });
+      }
+      return json(res, out);
+    }
+    if (path === "seller/shipments" && method === "POST") {
+      const s = await sellerGuard(res); if (s === null && !me) return; if (!s && me.role !== "admin") return;
+      if (!body.order_id) return json(res, { error: "order_id is required." }, 400);
+      const cond = s ? `&seller_id=eq.${s.id}` : "";
+      const items = await sb(`order_items?order_id=eq.${body.order_id}${cond}&select=id`).catch(() => []);
+      if (!items.length) return json(res, { error: "No items from your store in this order." }, 404);
+      const sid = s ? s.id : items[0].seller_id;
+      const trackingUrl = body.tracking_url || (body.tracking_number ? `https://www.shiprocket.in/shipment-tracking/${encodeURIComponent(body.tracking_number)}` : "");
+      const rows = await sb("shipments", { method: "POST", body: { order_id: body.order_id, seller_id: sid, carrier: body.carrier || "Shiprocket", tracking_number: body.tracking_number || "", tracking_url: trackingUrl, method: body.method || "standard", status: body.status || "pending", shipping_cost: inr2(body.shipping_cost || 0), pickup_at: body.pickup_at || null } });
+      if (body.tracking_number) {
+        await sb(`order_items?order_id=eq.${body.order_id}${cond}`, { method: "PATCH", body: { tracking_number: body.tracking_number, carrier: body.carrier || "Shiprocket", fulfillment_status: "shipped", status: "shipped" } }).catch(() => {});
+      }
+      await notifySeller(sid, "shipping", "Shipment created", `Tracking ${body.tracking_number || ""} for order ${body.order_id}`, "seller");
+      return json(res, rows[0] || { ok: true }, 201);
+    }
+    if (path.startsWith("seller/shipments/") && method === "POST") {
+      const s = await sellerGuard(res); if (s === null && !me) return; if (!s && me.role !== "admin") return;
+      const id = decodeURIComponent(path.split("/")[2]);
+      const cond = s ? `&seller_id=eq.${s.id}` : "";
+      const patch = {};
+      if (body.status) patch.status = body.status;
+      if (body.tracking_number !== undefined) patch.tracking_number = body.tracking_number;
+      if (body.carrier !== undefined) patch.carrier = body.carrier;
+      if (body.tracking_url !== undefined) patch.tracking_url = body.tracking_url;
+      if (body.status === "delivered") patch.delivered_at = new Date().toISOString();
+      if (body.status === "in_transit" || body.status === "out_for_delivery") patch.shipped_at = patch.shipped_at || new Date().toISOString();
+      patch.updated_at = new Date().toISOString();
+      const rows = await sb(`shipments?id=eq.${id}${cond}`, { method: "PATCH", body: patch }).catch(() => []);
+      return json(res, (rows && rows[0]) || { ok: true });
+    }
+
+    if (path === "seller/returns" && method === "GET") {
+      const s = await sellerGuard(res); if (s === null && !me) return; if (!s && me.role !== "admin") return;
+      const rows = await sb(`returns?${s ? `seller_id=eq.${s.id}&` : ""}order=created_at.desc&limit=100`).catch(() => []);
+      const out = [];
+      for (const r of rows) {
+        const o = (await sb(`orders?id=eq.${r.order_id}&select=order_number,status`).catch(() => []))[0] || {};
+        out.push({ ...r, order_number: o.order_number || "" });
+      }
+      return json(res, out);
+    }
+    if (path === "seller/returns" && method === "POST") {
+      const s = await sellerGuard(res); if (s === null && !me) return; if (!s && me.role !== "admin") return;
+      if (!body.order_id) return json(res, { error: "order_id is required." }, 400);
+      const cond = s ? `&seller_id=eq.${s.id}` : "";
+      const items = await sb(`order_items?order_id=eq.${body.order_id}${cond}`).catch(() => []);
+      if (!items.length) return json(res, { error: "No items from your store in this order." }, 404);
+      const ord = (await sb(`orders?id=eq.${body.order_id}&select=user_id`).catch(() => []))[0];
+      const rows = await sb("returns", { method: "POST", body: { order_id: body.order_id, order_item_id: body.order_item_id || (items[0] && items[0].id) || null, seller_id: s ? s.id : items[0].seller_id, customer_id: ord ? ord.user_id : null, reason: body.reason || "", evidence_url: body.evidence_url || "", status: "requested", refund_amount: inr2(body.refund_amount || 0) } });
+      await notifySeller(s ? s.id : items[0].seller_id, "return", "New return request", body.reason || "", "seller");
+      return json(res, rows[0] || { ok: true }, 201);
+    }
+    if (path.startsWith("seller/returns/") && method === "POST") {
+      const s = await sellerGuard(res); if (s === null && !me) return; if (!s && me.role !== "admin") return;
+      const id = decodeURIComponent(path.split("/")[2]);
+      const cond = s ? `&seller_id=eq.${s.id}` : "";
+      const ret = (await sb(`returns?id=eq.${id}${cond}&select=*`).catch(() => []))[0];
+      if (!ret) return json(res, { error: "Return not found." }, 404);
+      const patch = {};
+      if (body.status) patch.status = body.status;
+      if (body.refund_amount !== undefined) patch.refund_amount = inr2(body.refund_amount);
+      if (body.seller_note !== undefined) patch.seller_note = body.seller_note;
+      if (body.return_tracking !== undefined) patch.return_tracking = body.return_tracking;
+      patch.updated_at = new Date().toISOString();
+      const rows = await sb(`returns?id=eq.${id}${cond}`, { method: "PATCH", body: patch }).catch(() => []);
+      if ((body.status === "received" || body.status === "refunded") && ret.order_item_id) {
+        const it = (await sb(`order_items?id=eq.${ret.order_item_id}&select=product_id,qty`).catch(() => []))[0];
+        if (it) {
+          const inv = (await sb(`inventory?product_id=eq.${it.product_id}&select=*`).catch(() => []))[0];
+          if (inv) await sb(`inventory?id=eq.${inv.id}`, { method: "PATCH", body: { available: inv.available + (it.qty || 0) } }).catch(() => {});
+          await sb("inventory_history", { method: "POST", body: { product_id: it.product_id, seller_id: s ? s.id : ret.seller_id, change_qty: it.qty || 0, reason: "return_restock", ref: ret.order_id, created_by: me.id } }).catch(() => {});
+        }
+      }
+      if (body.status === "refunded") {
+        await sb("refunds", { method: "POST", body: { order_id: ret.order_id, order_item_id: ret.order_item_id, amount: inr2(body.refund_amount || ret.refund_amount || 0), status: "processed", reason: ret.reason || "return_refund" } }).catch(() => {});
+      }
+      return json(res, (rows && rows[0]) || { ok: true });
+    }
+
+    if (path === "seller/wallet" && method === "GET") {
+      const s = await sellerGuard(res); if (s === null && !me) return; if (!s && me.role !== "admin") return;
+      const sid = s ? s.id : null;
+      const items = await sb(`order_items?${sid ? `seller_id=eq.${sid}&` : ""}select=*,product:products(title)&order=created_at.desc&limit=300`).catch(() => []);
+      const orderIds = [...new Set(items.map((i) => i.order_id).filter(Boolean))];
+      const om = {};
+      for (let i = 0; i < orderIds.length; i += 50) {
+        const ords = await sb(`orders?id=in.(${orderIds.slice(i, i + 50).join(",")})&select=id,status,shipping,created_at`).catch(() => []);
+        ords.forEach((o) => { om[o.id] = o; });
+      }
+      let gross = 0, commission = 0, refunds = 0;
+      const txns = items.map((i) => {
+        const g = inr2((i.price_snapshot || 0) * (i.qty || 0));
+        const c = inr2(g * ((i.fee_pct || 10) / 100));
+        gross += g; commission += c;
+        return { id: i.id, order_id: i.order_id, title: i.title_snapshot || (i.product && i.product.title) || "", qty: i.qty, gross: g, commission: c, earning: inr2(g - c), status: (om[i.order_id] || {}).status || i.fulfillment_status || "", created_at: i.created_at };
+      });
+      const rets = sid ? await sb(`returns?seller_id=eq.${sid}&status=eq.refunded&select=refund_amount`).catch(() => []) : [];
+      refunds = inr2(rets.reduce((a, r) => a + Number(r.refund_amount || 0), 0));
+      const payouts = sid ? await sb(`seller_payouts?seller_id=eq.${sid}&order=created_at.desc`).catch(() => []) : [];
+      const withdrawn = inr2(payouts.filter((p) => p.status === "paid").reduce((a, p) => a + Number(p.amount || 0), 0));
+      const pendingReq = inr2(payouts.filter((p) => p.status === "requested").reduce((a, p) => a + Number(p.amount || 0), 0));
+      const netSales = inr2(gross - refunds);
+      const totalEarnings = inr2(netSales - commission);
+      return json(res, { grossSales: inr2(gross), netSales, totalCommission: inr2(commission), refundAmount: refunds, withdrawn, totalEarnings, availableBalance: inr2(Math.max(0, totalEarnings - withdrawn - pendingReq)), pendingBalance: pendingReq, transactions: txns, payouts, seller: s });
+    }
+
+    if (path === "seller/coupons" && method === "GET") {
+      const s = await sellerGuard(res); if (s === null && !me) return; if (!s && me.role !== "admin") return;
+      const rows = await sb(`coupons?order=created_at.desc&limit=100`).catch(() => []);
+      // seller coupons are marked via code prefix SELLER- or stored note; show all marketplace coupons with usage
+      return json(res, rows.map((c) => ({ ...c, used: c.used || 0 })));
+    }
+    if (path === "seller/coupons" && method === "POST") {
+      const s = await sellerGuard(res); if (s === null && !me) return; if (!s) return json(res, { error: "Seller account required." }, 403);
+      const code = String(body.code || "").toUpperCase().replace(/[^A-Z0-9_-]/g, "");
+      if (!code) return json(res, { error: "Coupon code is required." }, 400);
+      const offer = {};
+      if (body.offer_type === "pct") offer.pct = Number(body.pct) || 0; else offer.value = Number(body.value) || 0;
+      const rows = await sb("coupons", { method: "POST", body: { code, offer_type: body.offer_type === "pct" ? "pct" : "value", ...offer, min_spend: Number(body.min_spend) || 0, max_uses: body.max_uses ? Number(body.max_uses) : null, per_user_limit: body.per_user_limit ? Number(body.per_user_limit) : 1, active: body.active !== undefined ? !!body.active : true, expires_at: body.expires_at || null } }).catch((e) => { throw e; });
+      return json(res, rows[0] || { ok: true }, 201);
+    }
+    if (path.startsWith("seller/coupons/") && method === "POST") {
+      const s = await sellerGuard(res); if (s === null && !me) return; if (!s && me.role !== "admin") return;
+      const id = decodeURIComponent(path.split("/")[2]);
+      const patch = {};
+      if (body.active !== undefined) patch.active = !!body.active;
+      if (body.max_uses !== undefined) patch.max_uses = body.max_uses ? Number(body.max_uses) : null;
+      if (body.expires_at !== undefined) patch.expires_at = body.expires_at || null;
+      const rows = await sb(`coupons?id=eq.${id}`, { method: "PATCH", body: patch }).catch(() => []);
+      return json(res, (rows && rows[0]) || { ok: true });
+    }
+
+    if (path === "seller/customers" && method === "GET") {
+      const s = await sellerGuard(res); if (s === null && !me) return; if (!s && me.role !== "admin") return;
+      const items = await sb(`order_items?${s ? `seller_id=eq.${s.id}&` : ""}select=order_id&limit=500`).catch(() => []);
+      const oids = [...new Set(items.map((i) => i.order_id).filter(Boolean))];
+      const custMap = {};
+      for (let i = 0; i < oids.length; i += 50) {
+        const ords = await sb(`orders?id=in.(${oids.slice(i, i + 50).join(",")})&select=id,user_id,address_snapshot,created_at,total`).catch(() => []);
+        for (const o of ords) {
+          if (!o.user_id) continue;
+          const a = o.address_snapshot || {};
+          if (!custMap[o.user_id]) custMap[o.user_id] = { user_id: o.user_id, name: a.recipient || "", phone: a.phone || "", city: a.city || "", state: a.state || "", pin: a.postal_code || a.pin || "", orders: 0, spent: 0, last_order_at: o.created_at };
+          custMap[o.user_id].orders++; custMap[o.user_id].spent = inr2(custMap[o.user_id].spent + Number(o.total || 0));
+          if (new Date(o.created_at) > new Date(custMap[o.user_id].last_order_at)) custMap[o.user_id].last_order_at = o.created_at;
+        }
+      }
+      return json(res, Object.values(custMap).sort((x, y) => y.spent - x.spent));
+    }
+
+    if (path === "seller/reviews" && method === "GET") {
+      const s = await sellerGuard(res); if (s === null && !me) return; if (!s && me.role !== "admin") return;
+      const prods = s ? await sb(`products?seller_id=eq.${s.id}&select=id`).catch(() => []) : await sb(`products?select=id&limit=200`).catch(() => []);
+      const pids = prods.map((p) => p.id);
+      if (!pids.length) return json(res, []);
+      const rows = await sb(`reviews?product_id=in.(${pids.join(",")})&order=created_at.desc&limit=200`).catch(() => []);
+      const withTitle = [];
+      for (const r of rows) {
+        const p = (await sb(`products?id=eq.${r.product_id}&select=title`).catch(() => []))[0] || {};
+        withTitle.push({ ...r, product_title: p.title || "" });
+      }
+      return json(res, withTitle);
+    }
+    if (path.startsWith("seller/reviews/") && method === "POST") {
+      const s = await sellerGuard(res); if (s === null && !me) return; if (!s && me.role !== "admin") return;
+      const id = decodeURIComponent(path.split("/")[2]);
+      const rev = (await sb(`reviews?id=eq.${id}&select=*,product:products(seller_id)`).catch(() => []))[0];
+      const ownerSeller = rev && rev.product && rev.product.seller_id;
+      if (!rev || (s && ownerSeller !== s.id)) return json(res, { error: "Review not found for your store." }, 404);
+      const rows = await sb(`reviews?id=eq.${id}`, { method: "PATCH", body: { seller_reply: String(body.reply || "").slice(0, 1000), seller_replied_at: new Date().toISOString() } }).catch(() => []);
+      return json(res, (rows && rows[0]) || { ok: true });
+    }
+
+    if (path === "seller/reports" && method === "GET") {
+      const s = await sellerGuard(res); if (s === null && !me) return; if (!s && me.role !== "admin") return;
+      const sid = s ? s.id : null;
+      const days = Math.min(365, Math.max(1, parseInt(url.searchParams.get("days") || "30", 10)));
+      const from = new Date(Date.now() - days * 864e5).toISOString();
+      const items = await sb(`order_items?${sid ? `seller_id=eq.${sid}&` : ""}created_at=gte.${from}&select=*,product:products(title)&order=created_at.asc&limit=500`).catch(() => []);
+      const byDay = {}; const byProduct = {};
+      for (const i of items) {
+        const g = inr2((i.price_snapshot || 0) * (i.qty || 0));
+        const day = (i.created_at || "").slice(0, 10);
+        if (day) { byDay[day] = byDay[day] || { date: day, revenue: 0, orders: 0, qty: 0 }; byDay[day].revenue = inr2(byDay[day].revenue + g); byDay[day].orders++; byDay[day].qty += i.qty || 0; }
+        const t = i.title_snapshot || (i.product && i.product.title) || "Product";
+        byProduct[t] = byProduct[t] || { title: t, qty: 0, revenue: 0 };
+        byProduct[t].qty += i.qty || 0; byProduct[t].revenue = inr2(byProduct[t].revenue + g);
+      }
+      const daily = Object.values(byDay).sort((a, b) => a.date.localeCompare(b.date));
+      const csvRows = [["date", "revenue", "orders", "qty"], ...daily.map((d) => [d.date, d.revenue, d.orders, d.qty])];
+      return json(res, { days, daily, products: Object.values(byProduct).sort((a, b) => b.revenue - a.revenue), csv: csvRows.map((r) => r.join(",")).join("\n") });
+    }
+
+    if (path === "seller/notifications" && method === "GET") {
+      const s = await sellerGuard(res); if (s === null && !me) return; if (!s && me.role !== "admin") return;
+      const rows = s ? await sb(`seller_notifications?seller_id=eq.${s.id}&order=created_at.desc&limit=50`).catch(() => []) : [];
+      return json(res, { notifications: rows, unread: rows.filter((n) => !n.is_read).length });
+    }
+    if (path === "seller/notifications/read" && method === "POST") {
+      const s = await sellerGuard(res); if (s === null && !me) return; if (!s) return json(res, { error: "Seller account required." }, 403);
+      if (body.id) await sb(`seller_notifications?id=eq.${body.id}&seller_id=eq.${s.id}`, { method: "PATCH", body: { is_read: true } }).catch(() => {});
+      else await sb(`seller_notifications?seller_id=eq.${s.id}&is_read=eq.false`, { method: "PATCH", body: { is_read: true } }).catch(() => {});
+      return json(res, { ok: true });
+    }
+
+    if (path === "seller/staff" && method === "GET") {
+      const s = await sellerGuard(res); if (s === null && !me) return; if (!s && me.role !== "admin") return;
+      const rows = s ? await sb(`seller_staff?seller_id=eq.${s.id}&order=created_at.desc`).catch(() => []) : [];
+      return json(res, rows);
+    }
+    if (path === "seller/staff" && method === "POST") {
+      const s = await sellerGuard(res); if (s === null && !me) return; if (!s) return json(res, { error: "Seller account required." }, 403);
+      if (!body.email) return json(res, { error: "Staff email is required." }, 400);
+      const roles = ["owner","manager","product_manager","order_manager","inventory_manager","finance_viewer","support","staff"];
+      const rows = await sb("seller_staff", { method: "POST", body: { seller_id: s.id, name: body.name || "", email: String(body.email).toLowerCase(), phone: body.phone || "", role: roles.includes(body.role) ? body.role : "staff", permissions: body.permissions || {}, active: body.active !== undefined ? !!body.active : true } });
+      return json(res, rows[0] || { ok: true }, 201);
+    }
+    if (path.startsWith("seller/staff/") && method === "POST") {
+      const s = await sellerGuard(res); if (s === null && !me) return; if (!s && me.role !== "admin") return;
+      const id = decodeURIComponent(path.split("/")[2]);
+      const patch = {};
+      if (body.active !== undefined) patch.active = !!body.active;
+      if (body.role) patch.role = body.role;
+      if (body.name !== undefined) patch.name = body.name;
+      if (body.permissions !== undefined) patch.permissions = body.permissions;
+      const rows = await sb(`seller_staff?id=eq.${id}&seller_id=eq.${s.id}`, { method: "PATCH", body: patch }).catch(() => []);
+      return json(res, (rows && rows[0]) || { ok: true });
+    }
+
+    if (path === "seller/tickets" && method === "GET") {
+      const s = await sellerGuard(res); if (s === null && !me) return; if (!s && me.role !== "admin") return;
+      const rows = s ? await sb(`support_tickets?seller_id=eq.${s.id}&order=updated_at.desc&limit=50`).catch(() => []) : await sb(`support_tickets?order=updated_at.desc&limit=50`).catch(() => []);
+      return json(res, rows);
+    }
+    if (path === "seller/tickets" && method === "POST") {
+      const s = await sellerGuard(res); if (s === null && !me) return; if (!s) return json(res, { error: "Seller account required." }, 403);
+      if (!String(body.subject || "").trim()) return json(res, { error: "Subject is required." }, 400);
+      const rows = await sb("support_tickets", { method: "POST", body: { seller_id: s.id, created_by: me.id, subject: String(body.subject).trim(), category: body.category || "general", priority: ["low","normal","high"].includes(body.priority) ? body.priority : "normal", last_message: "", attachment_url: body.attachment_url || "" } });
+      const t = rows[0];
+      if (t && body.body) await sb("support_ticket_replies", { method: "POST", body: { ticket_id: t.id, sender_role: "seller", sender_id: me.id, body: String(body.body), attachment_url: body.attachment_url || "" } }).catch(() => {});
+      return json(res, t || { ok: true }, 201);
+    }
+    if (path.startsWith("seller/tickets/") && method === "POST") {
+      const s = await sellerGuard(res); if (s === null && !me) return; if (!s && me.role !== "admin") return;
+      const id = decodeURIComponent(path.split("/")[2]);
+      const t = (await sb(`support_tickets?id=eq.${id}&seller_id=eq.${s.id}&select=id`).catch(() => []))[0];
+      if (!t) return json(res, { error: "Ticket not found." }, 404);
+      if (!String(body.body || "").trim() && !body.status) return json(res, { error: "Message is required." }, 400);
+      if (body.status) await sb(`support_tickets?id=eq.${id}`, { method: "PATCH", body: { status: body.status, updated_at: new Date().toISOString() } }).catch(() => {});
+      if (String(body.body || "").trim()) {
+        await sb("support_ticket_replies", { method: "POST", body: { ticket_id: id, sender_role: "seller", sender_id: me.id, body: String(body.body), attachment_url: body.attachment_url || "" } }).catch(() => {});
+        await sb(`support_tickets?id=eq.${id}`, { method: "PATCH", body: { updated_at: new Date().toISOString() } }).catch(() => {});
+      }
+      const replies = await sb(`support_ticket_replies?ticket_id=eq.${id}&order=created_at.asc`).catch(() => []);
+      return json(res, { ok: true, replies });
+    }
+    if (path === "seller/documents" && method === "GET") {
+      const s = await sellerGuard(res); if (s === null && !me) return; if (!s && me.role !== "admin") return;
+      const rows = s ? await sb(`seller_documents?seller_id=eq.${s.id}&order=created_at.desc`).catch(() => []) : [];
+      return json(res, rows);
+    }
+    if (path === "seller/documents" && method === "POST") {
+      const s = await sellerGuard(res); if (s === null && !me) return; if (!s) return json(res, { error: "Seller account required." }, 403);
+      if (!body.url) return json(res, { error: "Document URL is required (upload the file first)." }, 400);
+      const rows = await sb("seller_documents", { method: "POST", body: { seller_id: s.id, kind: body.kind || "kyc", url: body.url, file_name: body.file_name || "", status: "submitted" } });
+      await sb(`sellers?id=eq.${s.id}`, { method: "PATCH", body: { kyc_document_url: body.url, kyc_status: "submitted", updated_at: new Date().toISOString() } }).catch(() => {});
+      return json(res, rows[0] || { ok: true }, 201);
+    }
+
+    if (path === "seller/security" && method === "GET") {
+      if (!me) return json(res, { error: "Sign in required." }, 401);
+      return json(res, { user: { id: me.id, email: me.email, role: me.role }, note: "Session is managed by Supabase Auth. Use password reset email for changes; 2FA can be enabled in Supabase Auth settings." });
+    }
+    if (path === "seller/security/password" && method === "POST") {
+      if (!me) return json(res, { error: "Sign in required." }, 401);
+      if (!body.new_password || String(body.new_password).length < 6) return json(res, { error: "New password must be at least 6 characters." }, 400);
+      const tok = (req.headers.authorization || "").replace("Bearer ", "").trim();
+      const r = await fetch(`${SUPABASE_URL}/auth/v1/user`, { method: "PUT", headers: { apikey: ANON, authorization: `Bearer ${tok}`, "content-type": "application/json" }, body: JSON.stringify({ password: body.new_password }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) return json(res, { error: j.msg || j.message || "Password change failed." }, 400);
+      return json(res, { ok: true, message: "Password changed." });
+    }
+
     if (path === "seller/invoice" && method === "GET") {
       const s = await sellerGuard(res); if (s === null && !me) return; if (!s && me.role !== "admin") return;
       const oid = url.searchParams.get("order_id");
@@ -811,6 +1114,153 @@ export default async function handler(req, res) {
       }
       if (sub === "payments" && method === "GET") return json(res, await sb("payments?order=created_at.desc").catch(() => []));
       if (sub === "audit" && method === "GET") return json(res, await sb("audit_logs?order=created_at.desc&limit=100").catch(() => []));
+      if (sub === "sellers" && method === "GET") {
+        const rows = await sb("sellers?order=created_at.desc&limit=100").catch(() => []);
+        const out = [];
+        for (const s of rows) {
+          const prods = await sb(`products?seller_id=eq.${s.id}&select=id`).catch(() => []);
+          const items = await sb(`order_items?seller_id=eq.${s.id}&select=price_snapshot,qty`).catch(() => []);
+          const revenue = Math.round(items.reduce((a,i)=>a+(Number(i.price_snapshot||0)*(i.qty||0)),0)*100)/100;
+          const docs = await sb(`seller_documents?seller_id=eq.${s.id}&order=created_at.desc&limit=5`).catch(() => []);
+          out.push({ ...s, bank_account_number: s.bank_account_number ? "••••"+String(s.bank_account_number).slice(-4) : "", bank_account_number_masked: true, product_count: prods.length, revenue, documents: docs });
+        }
+        return json(res, out);
+      }
+      if (sub === "sellers/suspend" && method === "POST") {
+        const sid = body.id; if (!sid) return json(res, { error: "Seller id is required." }, 400);
+        await sb(`sellers?id=eq.${sid}`, { method: "PATCH", body: { status: "suspended", updated_at: new Date().toISOString() } });
+        await sb("seller_notifications", { method: "POST", body: { seller_id: sid, type: "account", title: "Store suspended", body: body.reason || "Your store has been suspended by admin.", link_view: "seller" } }).catch(() => {});
+        await audit("seller_suspended", "sellers", sid, { reason: body.reason || "" });
+        return json(res, { ok: true });
+      }
+      if (sub === "sellers/activate" && method === "POST") {
+        const sid = body.id; if (!sid) return json(res, { error: "Seller id is required." }, 400);
+        await sb(`sellers?id=eq.${sid}`, { method: "PATCH", body: { status: "approved", updated_at: new Date().toISOString() } });
+        await sb("seller_notifications", { method: "POST", body: { seller_id: sid, type: "account", title: "Store activated", body: "Your store is active again.", link_view: "seller" } }).catch(() => {});
+        await audit("seller_activated", "sellers", sid, {});
+        return json(res, { ok: true });
+      }
+      if (sub === "sellers/commission" && method === "POST") {
+        const sid = body.id; const pct = Number(body.commission_pct);
+        if (!sid || isNaN(pct) || pct < 0 || pct > 50) return json(res, { error: "Commission must be 0-50%." }, 400);
+        await sb(`sellers?id=eq.${sid}`, { method: "PATCH", body: { commission_pct: pct, updated_at: new Date().toISOString() } });
+        await audit("seller_commission_changed", "sellers", sid, { commission_pct: pct });
+        return json(res, { ok: true, commission_pct: pct });
+      }
+      if (sub === "sellers/kyc" && method === "POST") {
+        const sid = body.id; const st = body.status;
+        if (!sid || !["submitted","verified","rejected"].includes(st)) return json(res, { error: "Valid status is verified/rejected." }, 400);
+        const patch = { kyc_status: st, rejection_reason: st === "rejected" ? (body.reason || "") : null, updated_at: new Date().toISOString() };
+        await sb(`sellers?id=eq.${sid}`, { method: "PATCH", body: patch });
+        await sb("seller_notifications", { method: "POST", body: { seller_id: sid, type: "kyc", title: st === "verified" ? "KYC verified" : "KYC rejected", body: body.reason || "", link_view: "seller" } }).catch(() => {});
+        await audit("seller_kyc_"+st, "sellers", sid, { reason: body.reason || "" });
+        return json(res, { ok: true });
+      }
+      if (sub === "sellers/bank-verify" && method === "POST") {
+        const sid = body.id; if (!sid) return json(res, { error: "Seller id is required." }, 400);
+        await sb(`sellers?id=eq.${sid}`, { method: "PATCH", body: { bank_verified: true, kyc_status: "verified", updated_at: new Date().toISOString() } });
+        await audit("seller_bank_verified", "sellers", sid, {});
+        return json(res, { ok: true });
+      }
+      if (sub === "documents/review" && method === "POST") {
+        const did = body.id; const st = body.status;
+        if (!did || !["verified","rejected"].includes(st)) return json(res, { error: "Valid status is verified/rejected." }, 400);
+        const doc = (await sb(`seller_documents?id=eq.${did}&select=*`).catch(() => []))[0];
+        if (!doc) return json(res, { error: "Document not found." }, 404);
+        await sb(`seller_documents?id=eq.${did}`, { method: "PATCH", body: { status: st, reviewed_by: me.id } });
+        if (st === "verified") await sb(`sellers?id=eq.${doc.seller_id}`, { method: "PATCH", body: { kyc_status: "verified", kyc_document_url: doc.url, updated_at: new Date().toISOString() } }).catch(() => {});
+        await audit("document_"+st, "seller_documents", did, {});
+        return json(res, { ok: true });
+      }
+      if (sub === "products" && method === "GET") {
+        const rows = await sb("products?order=created_at.desc&limit=100").catch(() => []);
+        const out = [];
+        for (const p of rows) {
+          const s = p.seller_id ? (await sb(`sellers?id=eq.${p.seller_id}&select=store_name`).catch(() => []))[0] : null;
+          out.push({ ...p, seller_name: s ? s.store_name : "BRO SHOP (platform)" });
+        }
+        return json(res, out);
+      }
+      if (sub === "products/review" && method === "POST") {
+        const pid = body.id; const action = body.action;
+        if (!pid || !["approve","reject","unpublish"].includes(action)) return json(res, { error: "Action must be approve/reject/unpublish." }, 400);
+        const prod = (await sb(`products?id=eq.${pid}&select=*`).catch(() => []))[0];
+        if (!prod) return json(res, { error: "Product not found." }, 404);
+        if (action === "approve") await sb(`products?id=eq.${pid}`, { method: "PATCH", body: { status: "published", active: true, updated_at: new Date().toISOString() } });
+        else if (action === "reject") await sb(`products?id=eq.${pid}`, { method: "PATCH", body: { status: "draft", active: false, updated_at: new Date().toISOString() } });
+        else await sb(`products?id=eq.${pid}`, { method: "PATCH", body: { status: "draft", updated_at: new Date().toISOString() } });
+        if (prod.seller_id) await sb("seller_notifications", { method: "POST", body: { seller_id: prod.seller_id, type: "product", title: "Product "+action+"d", body: (prod.title||"") + (body.reason ? " — "+body.reason : ""), link_view: "seller" } }).catch(() => {});
+        await audit("product_"+action, "products", pid, { reason: body.reason || "" });
+        return json(res, { ok: true });
+      }
+      if (sub === "payouts" && method === "GET") return json(res, await sb("seller_payouts?order=created_at.desc&limit=100").catch(() => []));
+      if (sub.startsWith("payouts/") && method === "POST") {
+        const action = sub.split("/")[1]; const pid = body.id;
+        if (!pid || !["approve","paid","reject"].includes(action)) return json(res, { error: "Action must be approve/paid/reject." }, 400);
+        const pay = (await sb(`seller_payouts?id=eq.${pid}&select=*`).catch(() => []))[0];
+        if (!pay) return json(res, { error: "Payout not found." }, 404);
+        if (pay.status === "paid" && action !== "paid") return json(res, { error: "Payout already paid — cannot change." }, 400);
+        if (action === "paid" && pay.status !== "approved" && pay.status !== "requested") return json(res, { error: "Payout must be approved before marking paid." }, 400);
+        const patch = { status: action, reviewed_by: me.id, updated_at: new Date().toISOString() };
+        if (body.note !== undefined) patch.note = body.note || pay.note;
+        await sb(`seller_payouts?id=eq.${pid}`, { method: "PATCH", body: patch });
+        await sb("seller_notifications", { method: "POST", body: { seller_id: pay.seller_id, type: "payout", title: "Payout "+action, body: "₹"+pay.amount+" — "+(body.note || action), link_view: "seller" } }).catch(() => {});
+        await audit("payout_"+action, "seller_payouts", pid, { amount: pay.amount });
+        return json(res, { ok: true, status: action });
+      }
+      if (sub === "returns" && method === "GET") return json(res, await sb("returns?order=created_at.desc&limit=100").catch(() => []));
+      if (sub === "returns/action" && method === "POST") {
+        const rid = body.id; const action = body.action;
+        if (!rid || !["approve_refund","reject","escalate_resolve"].includes(action)) return json(res, { error: "Invalid return action." }, 400);
+        const ret = (await sb(`returns?id=eq.${rid}&select=*`).catch(() => []))[0];
+        if (!ret) return json(res, { error: "Return not found." }, 404);
+        const status = action === "approve_refund" ? "refunded" : action === "reject" ? "rejected" : "received";
+        const patch = { status, updated_at: new Date().toISOString() };
+        if (body.admin_note !== undefined) patch.admin_note = body.admin_note;
+        if (body.refund_amount !== undefined) patch.refund_amount = Math.round(Number(body.refund_amount)*100)/100;
+        await sb(`returns?id=eq.${rid}`, { method: "PATCH", body: patch });
+        if (status === "refunded") {
+          if (ret.order_item_id) {
+            const it = (await sb(`order_items?id=eq.${ret.order_item_id}&select=product_id,qty`).catch(() => []))[0];
+            if (it) {
+              const allHist = await sb(`inventory_history?product_id=eq.${it.product_id}&ref=eq.${ret.order_id}&reason=eq.return_restock&select=id`).catch(() => []);
+              if (!allHist.length) {
+                const inv = (await sb(`inventory?product_id=eq.${it.product_id}&select=*`).catch(() => []))[0];
+                if (inv) await sb(`inventory?id=eq.${inv.id}`, { method: "PATCH", body: { available: inv.available + (it.qty||0) } }).catch(() => {});
+                await sb("inventory_history", { method: "POST", body: { product_id: it.product_id, seller_id: ret.seller_id, change_qty: it.qty||0, reason: "return_restock", ref: ret.order_id, created_by: me.id } }).catch(() => {});
+              }
+            }
+          }
+          await sb("refunds", { method: "POST", body: { order_id: ret.order_id, order_item_id: ret.order_item_id, amount: Math.round(Number(patch.refund_amount ?? ret.refund_amount ?? 0)*100)/100, status: "processed", reason: ret.reason || "return_refund" } }).catch(() => {});
+        }
+        await sb("seller_notifications", { method: "POST", body: { seller_id: ret.seller_id, type: "return", title: "Return dispute update", body: status + (body.admin_note ? " — "+body.admin_note : ""), link_view: "seller" } }).catch(() => {});
+        await audit("return_"+action, "returns", rid, { admin_note: body.admin_note || "" });
+        return json(res, { ok: true, status });
+      }
+      if (sub === "tickets" && method === "GET") return json(res, await sb("support_tickets?order=updated_at.desc&limit=50").catch(() => []));
+      if (sub.startsWith("tickets/") && method === "POST") {
+        const tid = sub.split("/")[1];
+        const t = (await sb(`support_tickets?id=eq.${tid}&select=*`).catch(() => []))[0];
+        if (!t) return json(res, { error: "Ticket not found." }, 404);
+        if (body.status) await sb(`support_tickets?id=eq.${tid}`, { method: "PATCH", body: { status: body.status, updated_at: new Date().toISOString() } }).catch(() => {});
+        if (String(body.body || "").trim()) await sb("support_ticket_replies", { method: "POST", body: { ticket_id: tid, sender_role: "admin", sender_id: me.id, body: String(body.body) } }).catch(() => {});
+        await sb(`support_tickets?id=eq.${tid}`, { method: "PATCH", body: { updated_at: new Date().toISOString() } }).catch(() => {});
+        if (t.seller_id) await sb("seller_notifications", { method: "POST", body: { seller_id: t.seller_id, type: "support", title: "Support reply", body: (t.subject||"")+(body.body ? ": "+String(body.body).slice(0,120) : ""), link_view: "seller" } }).catch(() => {});
+        await audit("ticket_replied", "support_tickets", tid, { status: body.status || "" });
+        const replies = await sb(`support_ticket_replies?ticket_id=eq.${tid}&order=created_at.asc`).catch(() => []);
+        return json(res, { ok: true, replies });
+      }
+      if (sub === "announce" && method === "POST") {
+        if (!String(body.title || "").trim()) return json(res, { error: "Announcement title is required." }, 400);
+        const sellers = await sb("sellers?select=id&limit=500").catch(() => []);
+        let sent = 0;
+        for (const s of sellers) {
+          await sb("seller_notifications", { method: "POST", body: { seller_id: s.id, type: "announcement", title: String(body.title), body: String(body.body || ""), link_view: "seller" } }).catch(() => {});
+          sent++;
+        }
+        await audit("announcement_sent", "seller_notifications", "", { title: body.title, sent });
+        return json(res, { ok: true, sent });
+      }
       if (sub === "settings" && method === "POST") {
         const map = { free_shipping_above: body.free_shipping_above, shipping_fee: body.shipping_fee, cod_max: body.cod_max, seller_commission_pct: body.seller_commission_pct };
         for (const [k, v] of Object.entries(map)) { if (v !== undefined && v !== "" && v !== null) await sb("site_settings", { method: "POST", prefer: "resolution=merge-duplicates", body: { key: k, value: String(v) } }).catch(() => {}); }
