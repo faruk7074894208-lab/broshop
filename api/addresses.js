@@ -4,6 +4,14 @@ export default async function handler(req, res) {
   try {
     const me = await getUser(req);
     if (!me) return json(res, { error: "Sign in required." }, 401);
+    if (req.method === "GET") {
+      return json(res, await sb(`addresses?user_id=eq.${me.id}&order=is_default.desc`));
+    }
+    if (req.method === "POST") {
+      const body = getBody(req);
+      const rows = await sb("addresses", { method: "POST", body: { user_id: me.id, recipient: body.recipient, phone: body.phone, line1: body.line1, line2: body.line2 || "", city: body.city, state: body.state, postal_code: body.pin || body.postal_code, is_default: !!body.is_default } });
+      return json(res, rows[0] || { ok: true });
+    }
     if (req.method === "PATCH") {
       const body = getBody(req);
       const id = body.id; if (!id) return json(res, { error: "Address id is required." }, 400);
