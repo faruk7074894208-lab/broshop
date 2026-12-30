@@ -4,6 +4,7 @@
   "buildCommand": null,
   "outputDirectory": "public",
   "rewrites": [
+    { "source": "/api/chat", "destination": "/api/chat.js" },
     { "source": "/api/my-messages", "destination": "/api/my-messages.js" },
     { "source": "/api/sellers", "destination": "/api/sellers.js" },
     { "source": "/api/coupons", "destination": "/api/coupons.js" },
