@@ -3,7 +3,7 @@ const state={user:JSON.parse(localStorage.getItem("bro_user")||"null"),token:loc
 localStorage.setItem("bro_guest",state.guest_id);
 const fmtINR=n=>"₹"+Number(n||0).toLocaleString("en-IN",{maximumFractionDigits:0});
 function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("show");setTimeout(()=>t.classList.remove("show"),3200);}
-function apiPath(p){const i=p.indexOf("?");const b=i<0?p:p.slice(0,i);const qs=i<0?"":p.slice(i);const s=b.split("/").filter(Boolean);if(s[0]!=="api"||s.length<=2)return p;const r=s.slice(1);if(r[0]==="products"&&r.length===2)return "/api/product?id="+encodeURIComponent(r[1])+qs;if(r[0]==="orders"&&r.length===3)return "/api/orders-action?id="+encodeURIComponent(r[1])+"&act="+encodeURIComponent(r[2])+qs;if(r[0]==="addresses"&&r.length===2)return "/api/addresses-delete?id="+encodeURIComponent(r[1])+qs;if(r[0]==="seller"&&r[1]==="products"&&r.length===3)return "/api/seller-products?id="+encodeURIComponent(r[2])+qs;return "/api/"+r.join("-")+qs;}
+function apiPath(p){const i=p.indexOf("?");const b=i<0?p:p.slice(0,i);const qs=i<0?"":p.slice(i);const s=b.split("/").filter(Boolean);if(s[0]!=="api"||s.length<=2)return p;const r=s.slice(1);if(r[0]==="products"&&r.length===2)return "/api/product?id="+encodeURIComponent(r[1])+qs;if(r[0]==="orders"&&r.length===3)return "/api/orders-action?id="+encodeURIComponent(r[1])+"&act="+encodeURIComponent(r[2])+qs;if(r[0]==="addresses"&&r.length===2)return "/api/addresses-delete?id="+encodeURIComponent(r[1])+qs;if(r[0]==="seller"&&r[1]==="products"&&r.length===3)return "/api/seller-products?id="+encodeURIComponent(r[2])+qs;if(r[0]==="seller"&&r[1]==="products"&&r.length===4)return "/api/seller-products?id="+encodeURIComponent(r[2])+"&act="+encodeURIComponent(r[3])+qs;return "/api/"+r.join("-")+qs;}
 async function api(path,opts={}){
   path=apiPath(path);
   const r=await fetch(path,{method:opts.method||"GET",headers:{"content-type":"application/json",...(state.token?{authorization:"Bearer "+state.token}:{}),"x-guest-id":state.guest_id},body:opts.body?JSON.stringify(opts.body):undefined});
@@ -177,26 +177,184 @@ async function vSellerApply(){
 }
 async function submitApply(e){e.preventDefault();const b={};["store_name","contact","phone","email","gstin","address"].forEach(f=>b[f]=$("#ap_"+f).value);
   try{await api("/api/seller/apply",{method:"POST",body:b});toast("Application submitted for review.");go("account");}catch(err){toast(err.message);}}
+const SP_TABS=[["dashboard","📊 Dashboard"],["products","🛍️ Products"],["inventory","📦 Inventory"],["orders","🧾 Orders"],["earnings","💰 Earnings & Payouts"],["store","🏪 Store Settings"]];
+const FULFIL_STATES=["placed","confirmed","processing","ready_to_ship","shipped","out_for_delivery","delivered","cancelled","return_requested","returned","refund_pending","refunded"];
+let spTab="dashboard", spRange="last30", spStatusF="", spSearch="", spEditingId=null, spExistingImages=[];
+function spTabsHtml(){return `<div class="row" style="flex-wrap:wrap;margin:12px 0">${SP_TABS.map(([k,t])=>`<button class="btn ${spTab===k?"":"ghost"}" onclick="setSpTab('${k}')">${t}</button>`).join("")}</div>`;}
+function setSpTab(k){spTab=k;go("seller");}
+function setSpRange(r){spRange=r;go("seller");}
+function barChart(series){
+  if(!series||!series.length) return `<p style="color:var(--muted)">No sales in this period yet.</p>`;
+  const max=Math.max(...series.map(s=>s.revenue),1);
+  return `<div style="display:flex;align-items:flex-end;gap:4px;height:160px;border-bottom:2px solid #ddd;padding-top:8px">${series.map(s=>`<div title="${esc(s.date)}: ${fmtINR(s.revenue)}" style="flex:1;display:flex;flex-direction:column;align-items:center;gap:2px"><span style="font-size:10px">${s.revenue>=1000?Math.round(s.revenue/1000)+"k":s.revenue}</span><div style="width:100%;max-width:26px;background:#146c43;border-radius:4px 4px 0 0;height:${Math.max(4,Math.round(s.revenue/max*110))}px"></div><span style="font-size:9px;color:var(--muted)">${esc(String(s.date).slice(5))}</span></div>`).join("")}</div>`;
+}
+function statCard(label,value){return `<div class="panel" style="min-width:150px;flex:1"><b style="font-size:22px">${value}</b><br><span style="color:var(--muted)">${label}</span></div>`;}
 async function vSeller(){
   if(!state.user) return vAuth();
-  setTimeout(()=>{$("#sp_files")?.addEventListener("change",previewPhotos);previewPhotos();},0);
   const meR=await api("/api/seller/me").catch(()=>({seller:null}));
-  if(!meR.seller && state.user.role!=="admin"){$("#app").innerHTML=`<div class="panel"><h1>Seller centre</h1><p>Your seller application is pending or not yet submitted.</p><button class="btn" onclick="go('seller-apply')">Apply to sell</button></div>`;return;}
-  const products=await api("/api/seller/products").catch(()=>[]); const orders=await api("/api/seller/orders").catch(()=>[]);
-  $("#app").innerHTML=`<h1>Seller centre — ${esc(meR.seller?meR.seller.store_name:"BRO SHOP (admin)")}</h1>
-  <div class="panel"><h3>Add / manage product</h3>
-  <form onsubmit="saveSellerProduct(event)"><label>Title<input id="sp_title" required style="width:100%"></label>
-  <label>Description<textarea id="sp_desc" rows="2" style="width:100%"></textarea></label>
-  <div class="row"><label>Price ₹<input id="sp_price" type="number" min="0" required></label><label>Compare-at ₹<input id="sp_cmp" type="number" min="0"></label><label>Stock<input id="sp_stock" type="number" min="0" value="10"></label>
-  <label>Status<select id="sp_status"><option value="draft">Draft</option><option value="published">Published</option></select></label></div>
-  <label>Product photos — pick minimum 3 to maximum 12 photos from your phone/computer (no link needed):<input type="file" accept="image/*" id="sp_files" multiple></label>
-  <div id="sp_preview" class="row" style="margin:8px 0"></div>
-  <button class="btn">Create product</button></form></div>
-  <div class="panel"><h3>Your products</h3><table><tr><th>Title</th><th>Price</th><th>Stock</th><th>Status</th><th></th></tr>
-  ${products.map(p=>`<tr><td>${esc(p.title)}</td><td>${fmtINR(p.price)}</td><td>${p.stock}</td><td><span class="badge">${esc(p.status)}</span></td><td><button class="btn ghost" onclick="editProduct('${p.id}','${esc(p.title)}',${p.price},${p.stock},'${esc(p.status)}')">Edit stock/price</button></td></tr>`).join("")}</table></div>
-  <div class="panel"><h3>Seller order items</h3><table><tr><th>Order</th><th>Item</th><th>Qty</th><th>Status</th><th>Date</th></tr>
-  ${orders.map(o=>`<tr><td>${esc(o.order_number)}</td><td>${esc(o.title)}</td><td>${o.qty}</td><td><span class="badge">${esc(o.order_status)}</span></td><td>${new Date(o.created_at).toLocaleDateString("en-IN")}</td></tr>`).join("")||"<tr><td colspan='5'>No seller orders yet.</td></tr>"}</table></div>`;
+  if(!meR.seller && state.user.role!=="admin"){$("#app").innerHTML=`<div class="panel"><h1>Seller Panel</h1><p>Your seller application is pending or not yet submitted. Only approved sellers can publish products and receive orders.</p><button class="btn" onclick="go('seller-apply')">Apply to sell</button></div>`;return;}
+  const title=`<h1>Seller Panel — ${esc(meR.seller?meR.seller.store_name:"BRO SHOP (admin)")}</h1>${spTabsHtml()}`;
+  if(spTab==="dashboard"){
+    const d=await api("/api/seller/dashboard?range="+spRange).catch(()=>null);
+    if(!d){$("#app").innerHTML=title+`<div class="err">Could not load dashboard.</div>`;return;}
+    const ranges=[["today","Today"],["yesterday","Yesterday"],["last7","Last 7 Days"],["last30","Last 30 Days"],["thisMonth","This Month"],["lastMonth","Last Month"],["all","All Time"]];
+    $("#app").innerHTML=title+`
+    <div class="row" style="flex-wrap:wrap">${ranges.map(([k,t])=>`<button class="btn ${spRange===k?"":"ghost"}" onclick="setSpRange('${k}')">${t}</button>`).join("")}
+    <label>Custom: <input type="date" id="spFrom"> <input type="date" id="spTo"> <button class="btn ghost" onclick="applyCustomRange()">Apply</button></label></div>
+    <div class="row" style="flex-wrap:wrap;margin-top:12px">
+      ${statCard("Revenue (period)",fmtINR(d.totalRevenue))}${statCard("Today's Revenue",fmtINR(d.todaysRevenue))}${statCard("This Month",fmtINR(d.monthRevenue))}
+      ${statCard("Available Balance",fmtINR(d.availableBalance))}${statCard("Pending Payments",fmtINR(d.pendingPayments))}${statCard("Total Commission (10%)",fmtINR(d.totalCommission))}
+    </div>
+    <div class="row" style="flex-wrap:wrap;margin-top:12px">
+      ${statCard("Total Orders",d.totalOrders)}${statCard("Pending Orders",d.pendingOrders)}${statCard("Processing",d.processingOrders)}${statCard("Completed",d.completedOrders)}${statCard("Cancelled",d.cancelledOrders)}
+      ${statCard("Products (active/total)",d.activeProducts+"/"+d.totalProducts)}${statCard("Out of Stock",d.outOfStock)}${statCard("Low Stock",d.lowStock)}${statCard("Customers",d.totalCustomers)}${statCard("Avg Rating","★ "+(d.avgRating||0))}
+    </div>
+    <div class="panel"><h3>Sales performance</h3>${barChart(d.salesSeries)}</div>
+    <div class="row"><div class="panel" style="flex:1"><h3>Orders by status</h3>${Object.entries(d.orderStatus||{}).map(([k,v])=>`<p>${esc(k)}: <b>${v}</b></p>`).join("")||"<p>No orders yet.</p>"}</div>
+    <div class="panel" style="flex:1"><h3>Top-selling products</h3>${(d.topSelling||[]).map(t=>`<p>${esc(t.title)} — <b>${t.qty} sold</b></p>`).join("")||"<p>No sales yet.</p>"}</div></div>
+    <div class="panel"><h3>Recent orders</h3><table><tr><th>Order</th><th>Status</th><th>Payment</th><th>Total</th><th>Date</th></tr>${(d.recentOrders||[]).map(o=>`<tr><td>${esc(o.order_number||"")}</td><td><span class="badge">${esc(o.status||"")}</span></td><td>${esc(o.payment_method||"")}</td><td>${fmtINR(o.total)}</td><td>${new Date(o.created_at).toLocaleDateString("en-IN")}</td></tr>`).join("")||"<tr><td colspan='5'>No orders yet.</td></tr>"}</table></div>
+    <div class="panel"><h3>Recent transactions</h3><table><tr><th>Product</th><th>Qty</th><th>Amount</th><th>Status</th><th>Date</th></tr>${(d.recentTransactions||[]).map(t=>`<tr><td>${esc(t.title)}</td><td>${t.qty}</td><td>${fmtINR(t.amount)}</td><td><span class="badge">${esc(t.status)}</span></td><td>${new Date(t.created_at).toLocaleDateString("en-IN")}</td></tr>`).join("")||"<tr><td colspan='5'>No transactions yet.</td></tr>"}</table></div>`;
+    return;
+  }
+  if(spTab==="products"){
+    const products=await api("/api/seller/products").catch(()=>[]);
+    const cats=await api("/api/categories").catch(()=>[]);
+    $("#app").innerHTML=title+`
+    <div class="panel"><h3>${spEditingId?"Edit product":"Add product"}</h3>
+    <form onsubmit="saveSellerProduct(event)">
+    <label>Product name<input id="sp_title" required style="width:100%"></label>
+    <label>Short description<input id="sp_short" style="width:100%"></label>
+    <label>Description<textarea id="sp_desc" rows="3" style="width:100%"></textarea></label>
+    <div class="row"><label>Category<select id="sp_cat"><option value="">— Select —</option>${cats.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join("")}</select></label>
+    <label>Subcategory<input id="sp_subcat"></label><label>Brand<input id="sp_brand"></label><label>SKU<input id="sp_sku" placeholder="auto if blank"></label></div>
+    <div class="row"><label>Sale price ₹<input id="sp_price" type="number" min="0" required></label><label>Regular price (compare) ₹<input id="sp_cmp" type="number" min="0"></label>
+    <label>Purchase cost ₹<input id="sp_cost" type="number" min="0"></label><label>Stock<input id="sp_stock" type="number" min="0" value="10"></label>
+    <label>Min stock alert<input id="sp_minalert" type="number" min="0" value="5" style="width:80px"></label>
+    <label>Status<select id="sp_status"><option value="draft">Draft</option><option value="published">Published</option></select></label></div>
+    <div class="row"><label>Barcode<input id="sp_barcode"></label><label>Color<input id="sp_color"></label><label>Size<input id="sp_size"></label><label>Material<input id="sp_material"></label>
+    <label>Weight<input id="sp_weight" placeholder="e.g. 500g"></label><label>Dimensions<input id="sp_dims" placeholder="LxBxH cm"></label><label>Warranty<input id="sp_warranty"></label></div>
+    <div class="row"><label>Shipping info<input id="sp_shipinfo" placeholder="Free shipping etc."></label><label>Tax info<input id="sp_taxinfo" placeholder="GST included"></label>
+    <label>Tags (comma)<input id="sp_tags"></label></div>
+    <div class="row"><label>SEO title<input id="sp_seotitle"></label><label>SEO description<input id="sp_seodesc"></label></div>
+    <label>Product photos — minimum 3 to maximum 12 photos (no link needed). ${spEditingId?"Leave empty to keep existing photos.":""}<input type="file" accept="image/*" id="sp_files" multiple></label>
+    <div id="sp_preview" class="row" style="margin:8px 0"></div>
+    <div class="row"><button class="btn">${spEditingId?"Save changes":"Create product"}</button>${spEditingId?`<button type="button" class="btn ghost" onclick="cancelEditProduct()">Cancel edit</button>`:""}</div>
+    </form></div>
+    <div class="panel"><h3>Bulk upload (CSV)</h3><p style="color:var(--muted)">Columns: title,price,stock,description,category slug? Use <b>image_urls</b> separated by <b>;</b> (3–12 photos per product). Header row required.</p>
+    <input type="file" accept=".csv,text/csv" id="sp_csvfile"><button class="btn ghost" onclick="importCsv()">Import CSV</button> <span id="csvOut"></span></div>
+    <div class="panel"><h3>Your products</h3><table><tr><th></th><th>Title</th><th>SKU</th><th>Price</th><th>Stock</th><th>Status</th><th>Actions</th></tr>
+    ${products.map(p=>`<tr><td>${p.image?`<img src="${esc(p.image)}" style="width:48px;height:48px;object-fit:cover;border-radius:6px" alt="">`:""}</td><td>${esc(p.title)}</td><td>${esc(p.sku||"")}</td><td>${fmtINR(p.price)}</td><td>${p.stock}</td><td><span class="badge">${esc(p.status)}</span>${p.active===false?" (inactive)":""}</td>
+    <td><button class="btn ghost" onclick="editProductFull('${p.id}')">Edit</button> <button class="btn ghost" onclick="duplicateProduct('${p.id}')">Duplicate</button> <button class="btn ghost" onclick="toggleProduct('${p.id}','${esc(p.status)}',${p.active===false})">${p.status==="published"?"Unpublish":"Publish"}</button> <button class="btn ghost" onclick="archiveProduct('${p.id}')">Archive</button></td></tr>`).join("")||"<tr><td colspan='7'>No products yet. Add your first product above (min 3 photos).</td></tr>"}</table></div>`;
+    setTimeout(()=>{$("#sp_files")?.addEventListener("change",previewPhotos);previewPhotos();},0);
+    return;
+  }
+  if(spTab==="inventory"){
+    const d=await api("/api/seller/inventory").catch(()=>({items:[],history:[]}));
+    $("#app").innerHTML=title+`
+    <div class="panel"><h3>Inventory</h3><p style="color:var(--muted)">Stock auto-deducts when an order is placed and restores on cancel/return. Adjust manually below (history is recorded).</p>
+    <table><tr><th>Product</th><th>SKU</th><th>Barcode</th><th>Stock</th><th>Reserved</th><th>Alert ≤</th><th>Adjust (+/-)</th><th></th></tr>
+    ${(d.items||[]).map(p=>`<tr class="${p.stock<=0?"":p.stock<=(p.min_stock_alert||5)?"":""}"><td>${esc(p.title)} ${p.stock<=0?'<span class="badge" style="background:#ffe9e9;color:#b00020">OUT</span>':p.stock<=(p.min_stock_alert||5)?'<span class="badge">LOW</span>':""}</td><td>${esc(p.sku||"")}</td><td>${esc(p.barcode||"")}</td>
+    <td><input id="stock_${p.id}" type="number" value="${p.stock}" style="width:70px"></td><td>${p.reserved||0}</td><td>${p.min_stock_alert||5}</td>
+    <td><button class="btn ghost" onclick="adjustStock('${p.id}',1)">+1day</button></td><td><button class="btn" onclick="setStock('${p.id}')">Set stock</button></td></tr>`).join("")||"<tr><td colspan='8'>No products yet.</td></tr>"}</table></div>
+    <div class="panel"><h3>Stock history</h3><table><tr><th>Product</th><th>Change</th><th>Reason</th><th>When</th></tr>${(d.history||[]).map(h=>`<tr><td>${esc(h.product_id||"").slice(0,8)}…</td><td>${h.change_qty>0?"+":""}${h.change_qty}</td><td>${esc(h.reason||"")}</td><td>${new Date(h.created_at).toLocaleString("en-IN")}</td></tr>`).join("")||"<tr><td colspan='4'>No stock movements yet.</td></tr>"}</table></div>`;
+    return;
+  }
+  if(spTab==="orders"){
+    const qs=[]; if(spStatusF) qs.push("status="+encodeURIComponent(spStatusF)); if(spSearch) qs.push("q="+encodeURIComponent(spSearch));
+    const orders=await api("/api/seller/orders"+(qs.length?"?"+qs.join("&"):"")).catch(()=>[]);
+    $("#app").innerHTML=title+`
+    <div class="panel"><h3>Orders from my store only</h3>
+    <div class="row"><input id="sp_osearch" placeholder="Search order # or product…" value="${esc(spSearch)}" style="flex:1">
+    <select id="sp_ofilter"><option value="">All statuses</option>${FULFIL_STATES.map(s=>`<option ${spStatusF===s?"selected":""} value="${s}">${s.replace(/_/g," ")}</option>`).join("")}</select>
+    <button class="btn" onclick="applyOrderFilter()">Filter</button></div>
+    <table style="margin-top:12px"><tr><th>Order</th><th>Product</th><th>Qty</th><th>Value</th><th>Commission</th><th>You earn</th><th>Payment</th><th>Status</th><th>Tracking</th><th>Actions</th></tr>
+    ${orders.map(o=>`<tr><td>${esc(o.order_number)}<br><small>${new Date(o.created_at).toLocaleDateString("en-IN")}</small></td><td>${esc(o.title)}</td><td>${o.qty}</td><td>${fmtINR(o.gross)}</td><td>${fmtINR(o.commission)}</td><td><b>${fmtINR(o.gross-o.commission)}</b></td><td>${esc(o.payment_method||"")}<br><small>${esc(o.order_status||"")}</small></td>
+    <td><span class="badge">${esc(o.fulfillment_status||"placed")}</span></td>
+    <td>${esc(o.carrier||"")}${o.tracking_number?(" · "+esc(o.tracking_number)):""}</td>
+    <td style="white-space:nowrap"><select id="fs_${o.order_id}_${o.item_id}">${FULFIL_STATES.map(s=>`<option ${o.fulfillment_status===s?"selected":""} value="${s}">${s.replace(/_/g," ")}</option>`).join("")}</select><br>
+    <input id="tr_${o.order_id}_${o.item_id}" placeholder="Tracking #" value="${esc(o.tracking_number||"")}"><br>
+    <button class="btn" onclick="updateFulfillment('${o.order_id}','${o.item_id}')">Update</button>
+    <button class="btn ghost" onclick="printInvoice('${o.order_id}')">Invoice</button>
+    <button class="btn ghost" onclick="openMessages('${o.order_id}')">💬 Message</button></td></tr>`).join("")||"<tr><td colspan='10'>No orders yet.</td></tr>"}</table>
+    <div id="sp_msgs"></div></div>`;
+    return;
+  }
+  if(spTab==="earnings"){
+    const e=await api("/api/seller/earnings").catch(()=>({earnings:[],payouts:[],totalEarning:0,totalCommission:0}));
+    const store=await api("/api/seller/store").catch(()=>({seller:null}));
+    const thr=store.seller?Number(store.seller.payout_threshold||500):500;
+    $("#app").innerHTML=title+`
+    <div class="row">${statCard("Total earnings",fmtINR(e.totalEarning))}${statCard("Marketplace commission (10%)",fmtINR(e.totalCommission))}${statCard("Payout threshold","₹"+thr)}</div>
+    <div class="panel"><h3>Request payout</h3><p style="color:var(--muted)">Minimum payout ₹${thr}. Admin approves and pays to your verified bank account.</p>
+    <div class="row"><label>Amount ₹<input id="po_amt" type="number" min="1"></label><label>Method<select id="po_method"><option value="bank_transfer">Bank transfer</option><option value="upi">UPI</option></select></label>
+    <button class="btn green" onclick="requestPayout()">Request payout</button></div></div>
+    <div class="panel"><h3>Earnings</h3><table><tr><th>Date</th><th>Product</th><th>Qty</th><th>Gross</th><th>Commission</th><th>You earn</th><th>Status</th></tr>
+    ${(e.earnings||[]).map(r=>`<tr><td>${new Date(r.created_at).toLocaleDateString("en-IN")}</td><td>${esc(r.title)}</td><td>${r.qty}</td><td>${fmtINR(r.gross)}</td><td>${fmtINR(r.commission)}</td><td><b>${fmtINR(r.earning)}</b></td><td><span class="badge">${esc(r.status)}</span></td></tr>`).join("")||"<tr><td colspan='7'>No earnings yet.</td></tr>"}</table></div>
+    <div class="panel"><h3>My payout requests</h3><table><tr><th>Amount</th><th>Method</th><th>Status</th><th>Requested</th></tr>${(e.payouts||[]).map(p=>`<tr><td>${fmtINR(p.amount)}</td><td>${esc(p.method||"")}</td><td><span class="badge">${esc(p.status)}</span></td><td>${new Date(p.created_at).toLocaleDateString("en-IN")}</td></tr>`).join("")||"<tr><td colspan='4'>No payout requests yet.</td></tr>"}</table></div>`;
+    return;
+  }
+  // store settings
+  const st=(await api("/api/seller/store").catch(()=>({seller:null}))).seller||{};
+  $("#app").innerHTML=title+`
+  <div class="panel"><h3>Store profile</h3><form onsubmit="saveStore(event)">
+  <label>Store name<input id="st_name" value="${esc(st.store_name||"")}" style="width:100%"></label>
+  <label>Store description<textarea id="st_desc" rows="2" style="width:100%">${esc(st.description||"")}</textarea></label>
+  <div class="row"><label>Phone<input id="st_phone" value="${esc(st.phone||"")}"></label><label>Email<input id="st_email" value="${esc(st.email||"")}"></label></div>
+  <label>Store address<input id="st_addr" value="${esc(st.address||"")}" style="width:100%"></label>
+  <div class="row"><label>GSTIN<input id="st_gstin" value="${esc(st.gstin||"")}"></label><label>PAN<input id="st_pan" value="${esc(st.pan||"")}"></label>
+  <label>Payout threshold ₹<input id="st_thr" type="number" value="${st.payout_threshold||500}"></label></div>
+  <h3>KYC & bank</h3>
+  <p>KYC status: <span class="badge">${esc(st.kyc_status||"pending")}</span> · Bank verified: <b>${st.bank_verified?"Yes":"No"}</b></p>
+  <label>KYC document (image/PDF link after upload) — or pick a file to upload now:<input type="file" accept="image/*,.pdf" id="st_kyc_file"></label>
+  <div class="row"><label>Bank name<input id="st_bank" value="${esc(st.bank_name||"")}"></label><label>Account holder<input id="st_accname" value="${esc(st.bank_account_name||"")}"></label>
+  <label>Account number<input id="st_accnum" placeholder="Leave blank to keep saved number"></label><label>IFSC<input id="st_ifsc" value="${esc(st.bank_ifsc||"")}"></label></div>
+  <label>Logo URL (optional, existing photo links work)<input id="st_logo" value="${esc(st.logo_url||"")}"></label>
+  <button class="btn green" style="margin-top:10px">Save store settings</button></form></div>
+  <div class="panel"><h3>Account</h3><p>Status: <span class="badge">${esc(st.status||"")}</span> · Commission: ${st.commission_pct||10}% · Store slug: ${esc(st.slug||"")}</p>
+  <p style="color:var(--muted)">Sign out: <button class="btn ghost" onclick="logout()">Logout</button></p></div>`;
 }
+async function applyCustomRange(){const f=$("#spFrom")?.value,t=$("#spTo")?.value;if(!f||!t){toast("Pick both dates.");return;}spRange="custom";try{const d=await api(`/api/seller/dashboard?from=${f}&to=${t}`);spTab="dashboard";state._dash=d;go("seller");}catch(e){toast(e.message);}}
+async function importCsv(){const f=$("#sp_csvfile")?.files[0];if(!f){toast("Choose a CSV file first.");return;}const csv=await f.text();try{const r=await api("/api/seller/products/import",{method:"POST",body:{csv}});$("#csvOut").textContent=`Created ${r.created}, errors ${(r.errors||[]).length}`;toast(`Imported ${r.created} product(s).`+(r.errors&&r.errors.length?" "+r.errors[0]:""));go("seller");}catch(e){toast(e.message);}}
+function cancelEditProduct(){spEditingId=null;spExistingImages=[];go("seller");}
+async function editProductFull(id){
+  const products=await api("/api/seller/products").catch(()=>[]);const p=products.find(x=>x.id===id);if(!p){toast("Product not found.");return;}
+  spEditingId=id;spExistingImages=[];
+  try{const detail=await api("/api/products/"+id);spExistingImages=(detail.images||[]).map(i=>i.url);}catch(e){}
+  const set=(sid,v)=>{const el=$(sid);if(el)el.value=v??"";};
+  setTimeout(()=>{set("#sp_title",p.title);set("#sp_short",p.short_description||"");set("#sp_desc",p.description||"");set("#sp_cat",p.category_id||"");set("#sp_subcat",p.subcategory||"");set("#sp_brand",p.brand||"");set("#sp_sku",p.sku||"");
+  set("#sp_price",p.price);set("#sp_cmp",p.compare_at||"");set("#sp_cost",p.purchase_cost||"");set("#sp_stock",p.stock);set("#sp_minalert",p.min_stock_alert||5);set("#sp_status",p.status==="published"?"published":"draft");
+  set("#sp_barcode",p.barcode||"");set("#sp_color",p.color||"");set("#sp_size",p.size||"");set("#sp_material",p.material||"");set("#sp_weight",p.weight||"");set("#sp_dims",p.dimensions||"");set("#sp_warranty",p.warranty||"");
+  set("#sp_shipinfo",p.shipping_info||"");set("#sp_taxinfo",p.tax_info||"");set("#sp_tags",p.tags||"");set("#sp_seotitle",p.seo_title||"");set("#sp_seodesc",p.seo_description||"");
+  const box=$("#sp_preview");if(box)box.innerHTML=spExistingImages.map(u=>`<img src="${esc(u)}" style="width:80px;height:80px;object-fit:cover;border-radius:8px" alt="">`).join("")+(spExistingImages.length?`<span style="align-self:center">${spExistingImages.length} existing photo(s). Pick new files to replace all.</span>`:"");
+  },0);
+  window.scrollTo({top:0,behavior:"smooth"});toast("Editing: "+p.title);
+}
+async function saveProductCommon(e,editing){
+  e.preventDefault();
+  const files=[...($("#sp_files")?.files||[])];let urls=[...spExistingImages];
+  if(files.length){urls=await uploadProductPhotos();}
+  if(urls.length<3) throw new Error("Please select at least 3 photos for this product.");
+  if(urls.length>12) throw new Error("Maximum 12 photos allowed per product.");
+  const body={title:$("#sp_title").value,short_description:$("#sp_short").value,description:$("#sp_desc").value,category_id:$("#sp_cat").value||null,subcategory:$("#sp_subcat").value,brand:$("#sp_brand").value,sku:$("#sp_sku").value,price:+$("#sp_price").value,compare_at:+$("#sp_cmp").value||null,purchase_cost:+$("#sp_cost").value||null,stock:+$("#sp_stock").value,min_stock_alert:+$("#sp_minalert").value||5,status:$("#sp_status").value,barcode:$("#sp_barcode").value,color:$("#sp_color").value,size:$("#sp_size").value,material:$("#sp_material").value,weight:$("#sp_weight").value,dimensions:$("#sp_dims").value,warranty:$("#sp_warranty").value,shipping_info:$("#sp_shipinfo").value,tax_info:$("#sp_taxinfo").value,tags:$("#sp_tags").value,seo_title:$("#sp_seotitle").value,seo_description:$("#sp_seodesc").value,image_urls:urls};
+  if(editing){await api("/api/seller/products/"+editing,{method:"POST",body});toast("Product updated. Photos saved.");}
+  else{const r=await api("/api/seller/products",{method:"POST",body});toast("Product created ("+(r.slug||"")+"). Photos saved automatically.");}
+  spEditingId=null;spExistingImages=[];spTab="products";go("seller");
+}
+async function saveSellerProduct(e){try{await saveProductCommon(e,spEditingId);}catch(err){toast(err.message);}}
+async function duplicateProduct(id){try{await api("/api/seller/products/"+id+"/duplicate",{method:"POST",body:{}});toast("Duplicated as draft copy.");go("seller");}catch(e){toast(e.message);}}
+async function toggleProduct(id,status,wasInactive){try{await api("/api/seller/products/"+id,{method:"POST",body:{status:status==="published"?"draft":"published",active:true}});toast("Updated.");go("seller");}catch(e){toast(e.message);}}
+async function archiveProduct(id){if(!confirm("Archive this product? It will be hidden from the store (soft-delete, can be restored by editing)."))return;try{await api("/api/seller/products/"+id+"/archive",{method:"POST",body:{}});toast("Product archived.");go("seller");}catch(e){toast(e.message);}}
+async function adjustStock(id,delta){const el=$("#stock_"+id);const cur=el?parseInt(el.value,10)||0:0;try{await api("/api/seller/inventory/adjust",{method:"POST",body:{product_id:id,qty:delta,reason:"manual_adjustment"}});toast("Stock updated.");go("seller");}catch(e){toast(e.message);}}
+async function setStock(id){const el=$("#stock_"+id);const want=el?parseInt(el.value,10)||0:0;const cur=parseInt(el.dataset.cur||"0",10);/* adjust by delta via adjust endpoint using current fetched value */try{const d=await api("/api/seller/inventory");const curItem=(d.items||[]).find(x=>x.id===id);const curStock=curItem?curItem.stock:0;const delta=want-curStock;if(delta!==0)await api("/api/seller/inventory/adjust",{method:"POST",body:{product_id:id,qty:delta,reason:"manual_adjustment"}});toast("Stock set to "+want+".");go("seller");}catch(e){toast(e.message);}}
+function applyOrderFilter(){spSearch=$("#sp_osearch")?.value||"";spStatusF=$("#sp_ofilter")?.value||"";go("seller");}
+async function updateFulfillment(orderId,itemId){try{const st=$("#fs_"+orderId+"_"+itemId)?.value;const tr=$("#tr_"+orderId+"_"+itemId)?.value||"";await api("/api/seller/fulfillments",{method:"POST",body:{order_id:orderId,status:st,tracking_number:tr}});toast("Order → "+st);go("seller");}catch(e){toast(e.message);}}
+async function printInvoice(orderId){try{const r=await api("/api/seller/invoice?order_id="+encodeURIComponent(orderId));const inv=r.invoice||{};const o=inv.order||{};const a=o.address_snapshot||{};const s=inv.seller||{};const w=window.open("","_blank");if(!w){toast("Allow popups to print invoice.");return;}const rows=(inv.items||[]).map(i=>`<tr><td>${esc(i.title_snapshot||"")}</td><td>${i.qty}</td><td>${fmtINR(i.price_snapshot)}</td><td>${fmtINR((i.price_snapshot||0)*(i.qty||0))}</td></tr>`).join("");w.document.write(`<html><head><title>Invoice ${esc(o.order_number||"")}</title><style>body{font-family:Arial;padding:24px}table{width:100%;border-collapse:collapse}td,th{border:1px solid #ccc;padding:6px;text-align:left}</style></head><body><h2>BRO SHOP — Tax Invoice (Seller Copy)</h2><p>Order: <b>${esc(o.order_number||"")}</b> · Date: ${new Date(o.created_at||Date.now()).toLocaleDateString("en-IN")}</p><p>Seller: ${esc(s.store_name||"")} ${s.gstin?("· GSTIN "+esc(s.gstin)):""}</p><p>Ship to: ${esc(a.recipient||"")}, ${esc(a.line1||"")}, ${esc(a.city||"")} ${esc(a.postal_code||a.pin||"")}, ${esc(a.state||"")}</p><table><tr><th>Item</th><th>Qty</th><th>Price</th><th>Amount</th></tr>${rows}</table><p>Payment: ${esc(o.payment_method||"")} · Status: ${esc(o.status||"")}</p><script>window.print()<\/script></body></html>`);w.document.close();}catch(e){toast(e.message);}}
+async function openMessages(orderId){try{const msgs=await api("/api/seller/messages?order_id="+encodeURIComponent(orderId));const box=$("#sp_msgs");if(!box)return;box.innerHTML=`<div class="panel" style="margin-top:12px"><h3>Messages — order</h3><div>${(msgs||[]).map(m=>`<p><b>${esc(m.sender_role)}</b> · ${new Date(m.created_at).toLocaleString("en-IN")}<br>${esc(m.body)}</p>`).join("")||"<p>No messages yet.</p>"}</div><div class="row"><input id="msg_body" placeholder="Type message to customer…" style="flex:1"><button class="btn" onclick="sendSellerMessage('${orderId}')">Send</button></div></div>`;}catch(e){toast(e.message);}}
+async function sendSellerMessage(orderId){try{const b=$("#msg_body")?.value||"";await api("/api/seller/messages",{method:"POST",body:{order_id:orderId,body:b}});toast("Message sent.");openMessages(orderId);}catch(e){toast(e.message);}}
+async function requestPayout(){try{await api("/api/seller/payouts/request",{method:"POST",body:{amount:+$("#po_amt").value,method:$("#po_method").value}});toast("Payout requested. Admin will review.");go("seller");}catch(e){toast(e.message);}}
+async function saveStore(e){e.preventDefault();try{let kycUrl="";const kf=$("#st_kyc_file")?.files[0];if(kf){const data=await compressImage(kf).catch(async()=>{const r=new FileReader();return await new Promise(res=>{r.onload=()=>res(String(r.result).split(",")[1]);r.readAsDataURL(kf);});});const up=await api("/api/images/upload",{method:"POST",body:{filename:kf.name,data_base64:data}});kycUrl=up.url;}
+  const body={store_name:$("#st_name").value,description:$("#st_desc").value,phone:$("#st_phone").value,email:$("#st_email").value,address:$("#st_addr").value,gstin:$("#st_gstin").value,pan:$("#st_pan").value,payout_threshold:+$("#st_thr").value,bank_name:$("#st_bank").value,bank_account_name:$("#st_accname").value,bank_ifsc:$("#st_ifsc").value,logo_url:$("#st_logo").value};const acc=$("#st_accnum").value;if(acc)body.bank_account_number=acc;if(kycUrl)body.kyc_document_url=kycUrl;
+  await api("/api/seller/store",{method:"POST",body});toast("Store settings saved.");}catch(e){toast(e.message);}}
 function compressImage(file){return new Promise((res,rej)=>{const img=new Image();const url=URL.createObjectURL(file);img.onload=()=>{const max=1200;const sc=Math.min(1,max/Math.max(img.width,img.height));const c=document.createElement("canvas");c.width=Math.round(img.width*sc);c.height=Math.round(img.height*sc);c.getContext("2d").drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);res(c.toDataURL("image/jpeg",0.82).split(",")[1]);};img.onerror=rej;img.src=url;});}
 async function uploadProductPhotos(){
   const files=[...($("#sp_files")?.files||[])];
