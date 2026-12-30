@@ -189,7 +189,7 @@ async function vSeller(){
   <label>Description<textarea id="sp_desc" rows="2" style="width:100%"></textarea></label>
   <div class="row"><label>Price ₹<input id="sp_price" type="number" min="0" required></label><label>Compare-at ₹<input id="sp_cmp" type="number" min="0"></label><label>Stock<input id="sp_stock" type="number" min="0" value="10"></label>
   <label>Status<select id="sp_status"><option value="draft">Draft</option><option value="published">Published</option></select></label></div>
-  <label>Product photos — pick up to 5 photos from your phone/computer (no link needed):<input type="file" accept="image/*" id="sp_files" multiple></label>
+  <label>Product photos — pick minimum 3 to maximum 12 photos from your phone/computer (no link needed):<input type="file" accept="image/*" id="sp_files" multiple></label>
   <div id="sp_preview" class="row" style="margin:8px 0"></div>
   <button class="btn">Create product</button></form></div>
   <div class="panel"><h3>Your products</h3><table><tr><th>Title</th><th>Price</th><th>Stock</th><th>Status</th><th></th></tr>
@@ -199,11 +199,14 @@ async function vSeller(){
 }
 function compressImage(file){return new Promise((res,rej)=>{const img=new Image();const url=URL.createObjectURL(file);img.onload=()=>{const max=1200;const sc=Math.min(1,max/Math.max(img.width,img.height));const c=document.createElement("canvas");c.width=Math.round(img.width*sc);c.height=Math.round(img.height*sc);c.getContext("2d").drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);res(c.toDataURL("image/jpeg",0.82).split(",")[1]);};img.onerror=rej;img.src=url;});}
 async function uploadProductPhotos(){
-  const files=[...($("#sp_files")?.files||[])].slice(0,5);const urls=[];
-  for(const f of files){const data=await compressImage(f);const r=await api("/api/images/upload",{method:"POST",body:{filename:f.name.replace(/\.[^.]+$/,"")+".jpg",data_base64:data}});urls.push(r.url);}
+  const files=[...($("#sp_files")?.files||[])];
+  if(files.length<3) throw new Error("Please select at least 3 photos for this product.");
+  if(files.length>12) throw new Error("Maximum 12 photos allowed per product. Please remove extra photos.");
+  const urls=[];
+  for(let i=0;i<files.length;i++){toast("Uploading photo "+(i+1)+" of "+files.length+"…");const data=await compressImage(files[i]);const r=await api("/api/images/upload",{method:"POST",body:{filename:files[i].name.replace(/\.[^.]+$/,"")+".jpg",data_base64:data}});urls.push(r.url);}
   return urls;
 }
-function previewPhotos(){const box=$("#sp_preview");if(!box)return;const files=[...($("#sp_files")?.files||[])].slice(0,5);box.innerHTML=files.map(f=>{const u=URL.createObjectURL(f);return `<img src="${u}" style="width:80px;height:80px;object-fit:cover;border-radius:8px" alt="">`;}).join("")+(files.length?`<span style="align-self:center">${files.length} photo(s) ready — will save automatically with the product</span>`:"");}
+function previewPhotos(){const box=$("#sp_preview");if(!box)return;const files=[...($("#sp_files")?.files||[])];box.innerHTML=files.slice(0,12).map(f=>{const u=URL.createObjectURL(f);return `<img src="${u}" style="width:80px;height:80px;object-fit:cover;border-radius:8px" alt="">`;}).join("")+(files.length?`<span style="align-self:center">${files.length} photo(s) selected — ${files.length<3?"need at least 3 more":files.length>12?"too many! max 12":"OK, will save automatically with the product"}</span>`:"");}
 async function saveSellerProduct(e){e.preventDefault();try{toast("Uploading photos…");const urls=await uploadProductPhotos();const r=await api("/api/seller/products",{method:"POST",body:{title:$("#sp_title").value,description:$("#sp_desc").value,price:+$("#sp_price").value,compare_at:+$("#sp_cmp").value||+$("#sp_price").value,stock:+$("#sp_stock").value,status:$("#sp_status").value,image_urls:urls}});toast("Product created ("+(r.slug||"")+"). Photos saved automatically.");vSeller();}catch(err){toast(err.message);}}
 async function editProduct(id,title,price,stock,status){const np=prompt("New price for "+title,price);if(np===null)return;const ns=prompt("New stock",stock);if(ns===null)return;
   try{await api("/api/seller/products/"+id,{method:"POST",body:{title,price:+np,stock:+ns,status}});toast("Updated.");vSeller();}catch(e){toast(e.message);}}
