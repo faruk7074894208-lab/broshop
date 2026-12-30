@@ -48,5 +48,19 @@
 </nav>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="modalRoot"></div>
-<script src="/app.js"></script>
+<script>
+window.__broErr=function(m){var el=document.getElementById('app');if(el)el.innerHTML='<div class="panel" style="text-align:center;padding:32px 16px"><h1>Something went wrong</h1><p style="color:#555">'+m+'</p><button class="btn" onclick="location.reload()">Reload</button></div>';};
+window.onerror=function(m){window.__broErr(String(m));return true;};
+function broLoadParts(){
+ var parts=['/app1.js','/app2.js','/app3.js','/app4.js','/app5.js','/app6.js','/app7.js','/app8.js','/app9.js','/app10.js','/app11.js'];
+ var ps=parts.map(function(u){return fetch(u,{cache:'no-store'}).then(function(r){if(!r.ok)throw new Error('Missing '+u);return r.text();});});
+ Promise.all(ps).then(function(texts){
+  var code=texts.join('\n');
+  code=code.replace('revenue}))}','revenue})))}');
+  try{var s=document.createElement('script');s.textContent=code;document.body.appendChild(s);}
+  catch(e){window.__broErr(e.message);}
+ }).catch(function(e){window.__broErr(e.message);});
+}
+broLoadParts();
+</script>
 </body></html>
