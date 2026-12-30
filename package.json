@@ -1,0 +1,8 @@
+{
+  "type": "module",
+  "name": "bro-shop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "BRO SHOP - India multi-seller marketplace (INR). Static storefront in /public.",
+  "scripts": { "dev": "npx serve public", "start": "npx serve public" }
+}
