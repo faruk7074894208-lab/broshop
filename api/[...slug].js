@@ -391,7 +391,12 @@ export default async function handler(req, res) {
       const prod = rows[0];
       if (prod) {
         await sb("inventory", { method: "POST", body: { product_id: prod.id, available: Math.max(0, +body.stock || 0) } }).catch(() => {});
-        if (body.image_url) await sb("product_images", { method: "POST", body: { product_id: prod.id, url: body.image_url, alt_text: prod.title, sort_order: 0 } }).catch(() => {});
+        const urls = [];
+        if (Array.isArray(body.image_urls)) urls.push(...body.image_urls.slice(0, 5));
+        if (body.image_url) urls.push(body.image_url);
+        for (let i = 0; i < urls.length; i++) {
+          await sb("product_images", { method: "POST", body: { product_id: prod.id, url: urls[i], alt_text: prod.title, sort_order: i } }).catch(() => {});
+        }
       }
       return json(res, prod || { ok: true });
     }
@@ -402,6 +407,12 @@ export default async function handler(req, res) {
       const cond = mine[0] ? `seller_id=eq.${mine[0].id}` : (me.role === "admin" ? "id=neq.null" : "id=eq.null");
       const rows = await sb(`products?id=eq.${id}&${cond}`, { method: "PATCH", body: { title: body.title, price: Number(body.price) || 0, status: body.status === "draft" ? "draft" : "published" } }).catch(() => []);
       if (body.stock !== undefined) await sb(`inventory?product_id=eq.${id}`, { method: "PATCH", body: { available: Math.max(0, +body.stock || 0) } }).catch(() => {});
+      if (Array.isArray(body.image_urls) && body.image_urls.length) {
+        await sb(`product_images?product_id=eq.${id}`, { method: "DELETE" }).catch(() => {});
+        for (let i = 0; i < Math.min(5, body.image_urls.length); i++) {
+          await sb("product_images", { method: "POST", body: { product_id: id, url: body.image_urls[i], alt_text: body.title || "", sort_order: i } }).catch(() => {});
+        }
+      }
       return json(res, (rows && rows[0]) || { ok: true });
     }
     if (path === "seller/orders" && method === "GET") {
@@ -415,15 +426,26 @@ export default async function handler(req, res) {
     }
     if (path === "images/upload" && method === "POST") {
       if (!me) return json(res, { error: "Sign in required." }, 401);
-      const repo = process.env.GITHUB_REPO || "faruk7074894208-lab/broshop";
-      const tok = process.env.GITHUB_TOKEN || "";
-      if (!tok || !body.data_base64 || !body.filename) return json(res, { error: "Image upload needs GITHUB_TOKEN env on server (optional feature). Paste an image URL instead." }, 503);
-      const safe = String(body.filename).replace(/[^a-zA-Z0-9._-]/g, "_");
-      const ghPath = "public/uploads/" + Date.now() + "-" + safe;
-      const r = await fetch(`https://api.github.com/repos/${repo}/contents/${ghPath}`, { method: "PUT", headers: { authorization: `Bearer ${tok}`, accept: "application/vnd.github+json", "content-type": "application/json" }, body: JSON.stringify({ message: "Upload product image " + safe, content: body.data_base64 }) });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) return json(res, { error: (j && j.message) || "GitHub upload failed." }, 502);
-      return json(res, { ok: true, url: `/${ghPath}`, path: ghPath });
+      if (!me.role || (me.role !== "admin" && me.role !== "seller")) {
+        // sellers table check below covers approved sellers; plain customers cannot upload
+        const mine = await sb(`sellers?user_id=eq.${me.id}&select=id`).catch(() => []);
+        if (!mine[0]) return json(res, { error: "Only approved sellers or admin can upload product photos." }, 403);
+      }
+      if (!body.data_base64 || !body.filename) return json(res, { error: "Photo file is required." }, 400);
+      const ext = (String(body.filename).split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
+      if (!["jpg", "jpeg", "png", "webp", "gif"].includes(ext)) return json(res, { error: "Only JPG, PNG, WebP or GIF photos are allowed." }, 400);
+      const key = `${me.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+      const buf = Buffer.from(String(body.data_base64).replace(/^data:[^,]+,/, ""), "base64");
+      if (buf.length > 5 * 1024 * 1024) return json(res, { error: "Photo is too large (max 5 MB)." }, 400);
+      const r = await fetch(`${SUPABASE_URL}/storage/v1/object/product-images/${key}`, {
+        method: "POST",
+        headers: { apikey: SERVICE, authorization: `Bearer ${SERVICE}`, "content-type": "image/" + (ext === "jpg" ? "jpeg" : ext), "x-upsert": "true" },
+        body: buf,
+      });
+      const tj = await r.text().catch(() => "");
+      if (!r.ok) return json(res, { error: "Photo storage failed: " + tj.slice(0, 200) }, 502);
+      const url = `${SUPABASE_URL}/storage/v1/object/public/product-images/${key}`;
+      return json(res, { ok: true, url, path: key });
     }
     const isAdminUser = me && me.role === "admin";
     if (path.startsWith("admin/") && path !== "admin/stats") {
