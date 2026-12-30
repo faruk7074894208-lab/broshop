@@ -59,7 +59,7 @@ async function vProduct(id){
   let p; try{p=await api("/api/products/"+id);}catch(e){$("#app").innerHTML=`<div class="err">${esc(e.message)}</div>`;return;}
   const off=p.compare_at&&p.compare_at>p.price?Math.round((1-p.price/p.compare_at)*100):0;
   $("#app").innerHTML=`<button class="btn ghost" onclick="go('shop')">← Back to shop</button>
-  <div class="detail" style="margin-top:16px"><div><img src="${esc((p.images&&p.images[0]&&p.images[0].url)||"")}" alt="${esc(p.title)}">${(p.images||[]).length>1?`<div class="row" style="margin-top:10px">${p.images.map(i=>`<img src="${esc(i.url)}" style="width:80px;height:80px" alt="">`).join("")}</div>`:""}</div>
+  <div class="detail" style="margin-top:16px"><div><img id="pdMain" src="${esc((p.images&&p.images[0]&&p.images[0].url)||"")}" alt="${esc(p.title)}">${(p.images||[]).length>1?`<div class="row" style="margin-top:10px">${p.images.map(i=>`<img src="${esc(i.url)}" style="width:80px;height:80px;cursor:pointer" alt="" onclick="document.querySelector('#pdMain').src='${esc(i.url)}'">`).join("")}</div>`:""}</div>
   <div><span class="tag">${esc(p.category||"")}</span> ${p.seller_name?`<span class="tag">Sold by ${esc(p.seller_name)}</span>`:`<span class="tag">Sold by BRO SHOP</span>`}
   <h1>${esc(p.title)}</h1><div class="price" style="font-size:26px">${fmtINR(p.price)} ${p.compare_at?`<span class="old">${fmtINR(p.compare_at)}</span> <span class="off">${off}% off</span>`:""}</div>
   <p>${esc(p.description||"")}</p><p>${p.stock>0?`<span class="badge">${p.stock} in stock — order soon</span>`:`<span class="badge" style="background:#ffe9e9;color:#b00020">Out of stock</span>`} · SKU ${esc(p.sku||"")}</p>
@@ -179,6 +179,7 @@ async function submitApply(e){e.preventDefault();const b={};["store_name","conta
   try{await api("/api/seller/apply",{method:"POST",body:b});toast("Application submitted for review.");go("account");}catch(err){toast(err.message);}}
 async function vSeller(){
   if(!state.user) return vAuth();
+  setTimeout(()=>{$("#sp_files")?.addEventListener("change",previewPhotos);previewPhotos();},0);
   const meR=await api("/api/seller/me").catch(()=>({seller:null}));
   if(!meR.seller && state.user.role!=="admin"){$("#app").innerHTML=`<div class="panel"><h1>Seller centre</h1><p>Your seller application is pending or not yet submitted.</p><button class="btn" onclick="go('seller-apply')">Apply to sell</button></div>`;return;}
   const products=await api("/api/seller/products").catch(()=>[]); const orders=await api("/api/seller/orders").catch(()=>[]);
@@ -188,21 +189,24 @@ async function vSeller(){
   <label>Description<textarea id="sp_desc" rows="2" style="width:100%"></textarea></label>
   <div class="row"><label>Price ₹<input id="sp_price" type="number" min="0" required></label><label>Compare-at ₹<input id="sp_cmp" type="number" min="0"></label><label>Stock<input id="sp_stock" type="number" min="0" value="10"></label>
   <label>Status<select id="sp_status"><option value="draft">Draft</option><option value="published">Published</option></select></label></div>
-  <label>Image URL (or upload via GitHub below)<input id="sp_img" placeholder="https://…" style="width:100%"></label>
-  <button class="btn">Create product</button></form>
-  <label>Upload image to GitHub repo (server-side, GITHUB_* env)<input type="file" accept="image/*" id="sp_file"></label>
-  <button class="btn ghost" onclick="uploadImage()">Upload image</button> <span id="upOut"></span></div>
+  <label>Product photos — pick up to 5 photos from your phone/computer (no link needed):<input type="file" accept="image/*" id="sp_files" multiple></label>
+  <div id="sp_preview" class="row" style="margin:8px 0"></div>
+  <button class="btn">Create product</button></form></div>
   <div class="panel"><h3>Your products</h3><table><tr><th>Title</th><th>Price</th><th>Stock</th><th>Status</th><th></th></tr>
   ${products.map(p=>`<tr><td>${esc(p.title)}</td><td>${fmtINR(p.price)}</td><td>${p.stock}</td><td><span class="badge">${esc(p.status)}</span></td><td><button class="btn ghost" onclick="editProduct('${p.id}','${esc(p.title)}',${p.price},${p.stock},'${esc(p.status)}')">Edit stock/price</button></td></tr>`).join("")}</table></div>
   <div class="panel"><h3>Seller order items</h3><table><tr><th>Order</th><th>Item</th><th>Qty</th><th>Status</th><th>Date</th></tr>
   ${orders.map(o=>`<tr><td>${esc(o.order_number)}</td><td>${esc(o.title)}</td><td>${o.qty}</td><td><span class="badge">${esc(o.order_status)}</span></td><td>${new Date(o.created_at).toLocaleDateString("en-IN")}</td></tr>`).join("")||"<tr><td colspan='5'>No seller orders yet.</td></tr>"}</table></div>`;
 }
-async function saveSellerProduct(e){e.preventDefault();try{const r=await api("/api/seller/products",{method:"POST",body:{title:$("#sp_title").value,description:$("#sp_desc").value,price:+$("#sp_price").value,compare_at:+$("#sp_cmp").value||+$("#sp_price").value,stock:+$("#sp_stock").value,status:$("#sp_status").value,image_url:$("#sp_img").value}});toast("Product created ("+(r.slug||"")+").");vSeller();}catch(err){toast(err.message);}}
+function compressImage(file){return new Promise((res,rej)=>{const img=new Image();const url=URL.createObjectURL(file);img.onload=()=>{const max=1200;const sc=Math.min(1,max/Math.max(img.width,img.height));const c=document.createElement("canvas");c.width=Math.round(img.width*sc);c.height=Math.round(img.height*sc);c.getContext("2d").drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);res(c.toDataURL("image/jpeg",0.82).split(",")[1]);};img.onerror=rej;img.src=url;});}
+async function uploadProductPhotos(){
+  const files=[...($("#sp_files")?.files||[])].slice(0,5);const urls=[];
+  for(const f of files){const data=await compressImage(f);const r=await api("/api/images/upload",{method:"POST",body:{filename:f.name.replace(/\.[^.]+$/,"")+".jpg",data_base64:data}});urls.push(r.url);}
+  return urls;
+}
+function previewPhotos(){const box=$("#sp_preview");if(!box)return;const files=[...($("#sp_files")?.files||[])].slice(0,5);box.innerHTML=files.map(f=>{const u=URL.createObjectURL(f);return `<img src="${u}" style="width:80px;height:80px;object-fit:cover;border-radius:8px" alt="">`;}).join("")+(files.length?`<span style="align-self:center">${files.length} photo(s) ready — will save automatically with the product</span>`:"");}
+async function saveSellerProduct(e){e.preventDefault();try{toast("Uploading photos…");const urls=await uploadProductPhotos();const r=await api("/api/seller/products",{method:"POST",body:{title:$("#sp_title").value,description:$("#sp_desc").value,price:+$("#sp_price").value,compare_at:+$("#sp_cmp").value||+$("#sp_price").value,stock:+$("#sp_stock").value,status:$("#sp_status").value,image_urls:urls}});toast("Product created ("+(r.slug||"")+"). Photos saved automatically.");vSeller();}catch(err){toast(err.message);}}
 async function editProduct(id,title,price,stock,status){const np=prompt("New price for "+title,price);if(np===null)return;const ns=prompt("New stock",stock);if(ns===null)return;
   try{await api("/api/seller/products/"+id,{method:"POST",body:{title,price:+np,stock:+ns,status}});toast("Updated.");vSeller();}catch(e){toast(e.message);}}
-async function uploadImage(){const f=$("#sp_file").files[0];if(!f){toast("Choose a file first.");return;}
-  const data=await new Promise(res=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(",")[1]);r.readAsDataURL(f);});
-  try{const r=await api("/api/images/upload",{method:"POST",body:{filename:f.name,data_base64:data}});$("#upOut").textContent=r.url;$("#sp_img").value=r.url;toast("Uploaded to GitHub.");}catch(e){toast(e.message);}}
 async function vAdmin(){
   if(!state.user||state.user.role!=="admin"){$("#app").innerHTML=`<div class="err">Admin access required. Sign in with an admin account.</div>`;return;}
   const [stats,apps,orders,payments,audit]=await Promise.all(["stats","applications","orders","payments","audit"].map(x=>api("/api/admin/"+x).catch(()=>x==="stats"?{}:[])));
