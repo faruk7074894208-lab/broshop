@@ -1,0 +1,3 @@
+BRO SHOP redeploy trigger
+Date: 2026-12-30
+Includes /api/chat rewrite route and updated index loader (my-messages alias).
