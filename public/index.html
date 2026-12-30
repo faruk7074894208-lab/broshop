@@ -57,7 +57,7 @@ function broLoadParts(){
  Promise.all(ps).then(function(texts){
   var code=texts.join('\n');
   code=code.replace('revenue}))}','revenue})))}');
-  code=code.replace("if(r[0]==='addresses'&&r.length===2)return '/api/addresses-delete?id='+encodeURIComponent(r[1])+qs;", "if(r[0]==='addresses'&&r.length===2)return '/api/addresses-delete?id='+encodeURIComponent(r[1])+qs;if(r[0]==='my'&&r[1]==='tickets'&&r.length===3)return '/api/my-tickets-reply?id='+encodeURIComponent(r[2])+qs;");
+  code=code.replace("if(r[0]==='addresses'&&r.length===2)return '/api/addresses-delete?id='+encodeURIComponent(r[1])+qs;", "if(r[0]==='addresses'&&r.length===2)return '/api/addresses-delete?id='+encodeURIComponent(r[1])+qs;if(r[0]==='my'&&r[1]==='tickets'&&r.length===3)return '/api/my-tickets-reply?id='+encodeURIComponent(r[2])+qs;if(r[0]==='my'&&r[1]==='messages')return '/api/chat'+qs;");
   try{var s=document.createElement('script');s.textContent=code;document.body.appendChild(s);}
   catch(e){window.__broErr(e.message);}
  }).catch(function(e){window.__broErr(e.message);});
