@@ -124,8 +124,30 @@ export default async function handler(req, res) {
 
     // ---- Auth (Supabase Auth) ----
     if (path === "auth/signup" && method === "POST") {
-      const r = await sbAuth("signup", { email: body.email, password: body.password, options: { data: { name: body.name || "" } } });
-      const uid = r.user && r.user.id;
+      if (!body.email || !body.password) return json(res, { error: "Email and password are required." }, 400);
+      let r;
+      if (process.env.SUPABASE_SERVICE_ROLE_KEY) {
+        // Create an already-confirmed user via Admin API (no confirmation email -> no rate limit).
+        const ar = await fetch(`${SUPABASE_URL}/auth/v1/admin/users`, {
+          method: "POST",
+          headers: { apikey: SERVICE, authorization: `Bearer ${SERVICE}`, "content-type": "application/json" },
+          body: JSON.stringify({ email: body.email, password: body.password, email_confirm: true, user_metadata: { name: body.name || "" } }),
+        });
+        const aj = await ar.json().catch(() => ({}));
+        if (!ar.ok) {
+          const msg = aj.msg || aj.message || aj.error_description || "Signup failed";
+          if (ar.status === 422 || /already|exists|registered/i.test(msg)) return json(res, { error: "An account with this email already exists." }, 409);
+          return json(res, { error: msg }, ar.status >= 500 ? 500 : 400);
+        }
+        const created = aj.user || aj;
+        try {
+          r = await sbAuth("token?grant_type=password", { email: body.email, password: body.password });
+        } catch { r = { user: created, access_token: "" }; }
+        if (!r.user && created) r.user = created;
+      } else {
+        r = await sbAuth("signup", { email: body.email, password: body.password, options: { data: { name: body.name || "" } } });
+      }
+      const uid = (r.user && r.user.id) || (r.session && r.session.user && r.session.user.id);
       if (uid) {
         await sb("profiles", { method: "POST", body: { id: uid, display_name: body.name || "", phone: body.phone || "" } }).catch(() => {});
         await sb("user_roles", { method: "POST", body: { user_id: uid, role: "customer" } }).catch(() => {});
