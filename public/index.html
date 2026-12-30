@@ -1,27 +1,52 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>BRO SHOP — Discover More. Shop Better. | India Marketplace</title>
-<meta name="description" content="BRO SHOP is India's multi-seller marketplace: fashion, electronics, home, beauty and more. Pay online or cash on delivery.">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>BRO SHOP — Shop Fashion, Electronics & More | India Marketplace</title>
+<meta name="description" content="BRO SHOP is India's multi-seller marketplace: fashion, electronics, home, beauty and more. Pay online or cash on delivery. Free shipping over ₹499.">
+<meta property="og:title" content="BRO SHOP — Discover More. Shop Better.">
+<meta property="og:description" content="India's friendly multi-seller marketplace. Pay online or Cash on Delivery.">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#0b1e3a">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/styles.css"></head>
 <body>
+<div class="topannounce">🇮🇳 Free delivery over ₹499 · COD available · Easy 7-day returns*</div>
 <header class="top">
+ <button class="icobtn hicon" onclick="go('notfound')" aria-label="Notifications">🔔<span id="notifDot" class="dot hidden"></span></button>
  <a class="brand" href="#" onclick="go('home');return false">BRO<span>.SHOP</span></a>
- <div class="search"><input id="q" type="search" placeholder="Search products, brands…" aria-label="Search products" onkeydown="if(event.key==='Enter')applySearch()"><button onclick="applySearch()">Search</button></div>
- <nav>
+ <div class="search"><span class="sico">🔍</span><input id="q" type="search" placeholder="Search products, brands, sellers…" aria-label="Search products" onkeydown="if(event.key==='Enter')applySearch()" onfocus="showSuggest()"><button onclick="applySearch()">Search</button>
+ <div id="suggest" class="suggest hidden"></div></div>
+ <nav class="dnav">
   <button class="link" onclick="go('shop')">Shop</button>
-  <button class="link" onclick="go('seller-apply')">Sell on BRO SHOP</button>
+  <button class="link" onclick="go('categories')">Categories</button>
+  <button class="link" onclick="go('wishlist')">Wishlist</button>
+  <button class="link" onclick="go('orders')">Orders</button>
   <button class="link" id="navAccount" onclick="go(state.user?'account':'auth')">Account</button>
-  <button class="link" id="navOrders" onclick="go('orders')">Orders</button>
-  <button class="bag" onclick="go('cart')" aria-label="Shopping bag">Bag <b id="cartCount">0</b></button>
+  <button class="link" onclick="go('seller-apply')">Sell</button>
   <button class="link hidden" id="navAdmin" onclick="go('admin')">Admin</button>
-  <button class="link hidden" id="navSeller" onclick="go('seller')">Seller</button>
+  <button class="link hidden" id="navSeller" onclick="go('seller')">Seller Panel</button>
  </nav>
+ <button class="bag" onclick="go('cart')" aria-label="Shopping bag">🛍️<b id="cartCount">0</b></button>
 </header>
 <div id="cats" class="cats" role="navigation" aria-label="Categories"></div>
+<div id="searchLayer"></div>
 <main id="app" tabindex="-1"></main>
-<footer class="foot"><div><b>BRO SHOP</b><p>Discover more. Shop better. India · INR ₹ · Online payment & Cash on Delivery</p></div>
-<div><a href="#" onclick="go('shop');return false">Shop all</a><a href="#" onclick="go('seller-apply');return false">Become a seller</a><a href="#" onclick="go('account');return false">Your account</a></div>
-<p class="fine">Demo accounts (staging): admin@broshop.in / admin123 · seller@broshop.in / seller123 · customer@broshop.in / customer123</p></footer>
+<footer class="foot">
+ <div class="fcol"><b class="fbrand">BRO<span>.SHOP</span></b><p>Discover more. Shop better.<br>India · INR ₹ · Online payment & Cash on Delivery</p><p>Free shipping over ₹499 · Secure checkout</p></div>
+ <div class="fcol"><h4>Shop</h4><a href="#" onclick="go('shop');return false">All products</a><a href="#" onclick="go('categories');return false">Categories</a><a href="#" onclick="go('wishlist');return false">Wishlist</a><a href="#" onclick="go('coupons');return false">Coupons & offers</a></div>
+ <div class="fcol"><h4>Your account</h4><a href="#" onclick="go('account');return false">My account</a><a href="#" onclick="go('orders');return false">My orders</a><a href="#" onclick="go('addresses');return false">Addresses</a><a href="#" onclick="go('settings');return false">Settings</a></div>
+ <div class="fcol"><h4>Help & company</h4><a href="#" onclick="go('page','about');return false">About us</a><a href="#" onclick="go('page','contact');return false">Contact us</a><a href="#" onclick="go('page','faq');return false">FAQ / Help</a><a href="#" onclick="go('support');return false">Support</a><a href="#" onclick="go('page','privacy');return false">Privacy policy</a><a href="#" onclick="go('page','terms');return false">Terms & conditions</a><a href="#" onclick="go('page','shipping');return false">Shipping policy</a><a href="#" onclick="go('page','returns');return false">Returns & refunds</a></div>
+ <div class="fcol"><h4>Sell with us</h4><a href="#" onclick="go('seller-apply');return false">Become a seller</a><a href="#" onclick="go('seller');return false">Seller panel</a></div>
+ <p class="fine">© 2026 BRO SHOP · Made in India · Prices include GST · Demo payment is sandbox — real payment status is always verified on the server.</p>
+</footer>
+<nav class="bnav" aria-label="Mobile navigation">
+ <button data-nav="home" onclick="go('home')"><span>🏠</span>Home</button>
+ <button data-nav="categories" onclick="go('categories')"><span>🧭</span>Categories</button>
+ <button data-nav="wishlist" onclick="go('wishlist')"><span>♥</span>Wishlist</button>
+ <button data-nav="orders" onclick="go('orders')"><span>📦</span>Orders</button>
+ <button data-nav="account" onclick="go(state.user?'account':'auth')"><span>👤</span>Account</button>
+</nav>
 <div id="toast" role="status" aria-live="polite"></div>
+<div id="modalRoot"></div>
 <script src="/app.js"></script>
 </body></html>
