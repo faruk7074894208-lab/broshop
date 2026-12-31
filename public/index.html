@@ -33,7 +33,7 @@
 <main id="app" tabindex="-1"></main>
 <footer class="foot">
  <div class="fcol"><b class="fbrand">BRO<span>.SHOP</span></b><p>Discover more. Shop better.<br>India · INR ₹ · Online payment & Cash on Delivery</p><p>Free shipping over ₹499 · Secure checkout</p></div>
- <div class="fcol"><h4>Shop</h4><a href="#" onclick="go('shop');return false">All products</a><a href="#" onclick="go('categories');return false">Categories</a><a href="#" onclick="go('wishlist');return false">Wishlist</a><a href="#" onclick="go('coupons');return false">Coupons & offers</a></div>
+ <div class="fcol"><h4>Shop</h4><a href="#" onclick="go('shop');return false">All products</a><a href="#" onclick="go('categories');return false">Categories</a><a href="#" onclick="go('wishlist');return false">Wishlist</a><a href="#" onclick="go('coupons');return false">Coupons & offers</a><a href="#" onclick="go('main');return false">Main page & info</a></div>
  <div class="fcol"><h4>Your account</h4><a href="#" onclick="go('account');return false">My account</a><a href="#" onclick="go('orders');return false">My orders</a><a href="#" onclick="go('addresses');return false">Addresses</a><a href="#" onclick="go('settings');return false">Settings</a></div>
  <div class="fcol"><h4>Help & company</h4><a href="#" onclick="go('page','about');return false">About us</a><a href="#" onclick="go('page','contact');return false">Contact us</a><a href="#" onclick="go('page','faq');return false">FAQ / Help</a><a href="#" onclick="go('page','shipping');return false">Shipping policy</a><a href="#" onclick="go('page','returns');return false">Returns & refunds</a></div>
  <div class="fcol"><h4>Sell with us</h4><a href="#" onclick="go('seller-apply');return false">Become a seller</a><a href="#" onclick="go('seller');return false">Seller panel</a></div>
@@ -52,12 +52,14 @@
 window.__broErr=function(m){var el=document.getElementById('app');if(el)el.innerHTML='<div class="panel" style="text-align:center;padding:32px 16px"><h1>Something went wrong</h1><p style="color:#555">'+m+'</p><button class="btn" onclick="location.reload()">Reload</button></div>';};
 window.onerror=function(m){window.__broErr(String(m));return true;};
 function broLoadParts(){
- var parts=['https://raw.githubusercontent.com/faruk7074894208-lab/broshop/11a18225f3698d95ecf50a0a9f6c63498241cba0/public/app1.js','/app2.js','/app3.js','/app4.js','/app5.js','/app6.js','/app7.js','/app8.js','/app9.js','/app10.js','/app11.js'];
+ var parts=['https://raw.githubusercontent.com/faruk7074894208-lab/broshop/11a18225f3698d95ecf50a0a9f6c63498241cba0/public/app1.js','/app2.js','/app3.js','/app4.js','/app5.js','/app6.js','/app7.js','/app8.js','/app9.js','/app10.js','/app11.js','/mainpage.js'];
  var ps=parts.map(function(u){return fetch(u,{cache:'no-store'}).then(function(r){if(!r.ok)throw new Error('Missing '+u);return r.text();});});
  Promise.all(ps).then(function(texts){
   var code=texts.join('\n');
   code=code.replace('revenue}))}','revenue})))}');
   code=code.replace("if(r[0]==='addresses'&&r.length===2)return '/api/addresses-delete?id='+encodeURIComponent(r[1])+qs;", "if(r[0]==='addresses'&&r.length===2)return '/api/addresses-delete?id='+encodeURIComponent(r[1])+qs;if(r[0]==='my'&&r[1]==='tickets'&&r.length===3)return '/api/my-tickets-reply?id='+encodeURIComponent(r[2])+qs;if(r[0]==='my'&&r[1]==='messages')return '/api/chat'+qs;");
+  code=code.replace("({home:vHome","({main:vMain,home:vHome");
+  code=code.replace("Sell on BRO SHOP</button></div>","Sell on BRO SHOP</button><button class=\"cta light\" onclick=\"go('main')\">Main page &amp; info</button></div>");
   try{var s=document.createElement('script');s.textContent=code;document.body.appendChild(s);}
   catch(e){window.__broErr(e.message);}
  }).catch(function(e){window.__broErr(e.message);});
