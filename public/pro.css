@@ -1,0 +1,54 @@
+/* BRO SHOP Pro UI layer — loaded after styles.css. Keep existing vars/classes. */
+:root{
+  --pro-navy:#0a1c36;--pro-navy2:#14335f;--pro-orange:#ff6a00;--pro-orange2:#ff9a3d;
+  --pro-green:#0e9f6e;--pro-radius:18px;--pro-shadow:0 18px 45px rgba(10,28,54,.16);--pro-shadow-sm:0 6px 20px rgba(10,28,54,.10);
+}
+body{background:
+  radial-gradient(900px 500px at 85% -10%,rgba(255,154,61,.14),transparent 60%),
+  radial-gradient(700px 420px at -10% 10%,rgba(20,51,95,.10),transparent 55%),
+  #f3f6fb;}
+::selection{background:#ffd9b3;color:#0a1c36}
+.topannounce{background:linear-gradient(90deg,#ff6a00,#ff9a3d 45%,#ff6a00);box-shadow:inset 0 -1px 0 rgba(255,255,255,.25)}
+.top{backdrop-filter:saturate(1.2);background:linear-gradient(180deg,#0d2447,var(--pro-navy));box-shadow:0 10px 30px rgba(10,28,54,.28)}
+.brand{font-size:24px;letter-spacing:.2px}
+.brand span{color:var(--pro-orange2)}
+.search{box-shadow:0 8px 22px rgba(0,0,0,.22);border-radius:14px}
+.search>button{border-radius:0 14px 14px 0;background:linear-gradient(180deg,#ff7d1a,#ff6a00)}
+.cats{background:rgba(255,255,255,.92);backdrop-filter:blur(8px)}
+main{padding-top:20px}
+.hero{background:
+  radial-gradient(520px 300px at 85% 0%,rgba(255,154,61,.35),transparent 60%),
+  radial-gradient(420px 260px at 0% 100%,rgba(37,99,168,.35),transparent 60%),
+  linear-gradient(120deg,#081830 0%,var(--pro-navy2) 58%,#1d4e89 100%);
+  border-radius:24px;padding:38px 28px;box-shadow:var(--pro-shadow);border:1px solid rgba(255,255,255,.08)}
+.hero:after{width:320px;height:320px;right:-90px;top:-90px;background:radial-gradient(circle,rgba(255,154,61,.45),transparent 70%)}
+.hero h1{font-size:clamp(30px,6vw,50px);letter-spacing:-.5px}
+.hero .stats div{background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.16);border-radius:14px;backdrop-filter:blur(4px)}
+.cta{border-radius:14px;background:linear-gradient(180deg,#ff7d1a,#ff6a00);box-shadow:0 12px 26px rgba(255,106,0,.38);transition:transform .15s,box-shadow .15s}
+.cta:hover{transform:translateY(-1px);box-shadow:0 16px 32px rgba(255,106,0,.45)}
+.cta.light{background:#fff;color:var(--pro-navy)}
+.promo .pb{border-radius:20px;box-shadow:var(--pro-shadow-sm);border:1px solid rgba(255,255,255,.18)}
+.card{border-radius:var(--pro-radius);border:1px solid #e6ecf5;box-shadow:var(--pro-shadow-sm);transition:transform .18s,box-shadow .18s}
+.card:hover{transform:translateY(-3px);box-shadow:var(--pro-shadow)}
+.card img.ph{height:190px}
+.rail .card img.ph{height:158px}
+.offbadge{box-shadow:0 6px 14px rgba(14,159,110,.35)}
+.wishbtn{box-shadow:0 6px 16px rgba(10,28,54,.18)}
+.price{font-size:17px;color:#0a1c36}
+.btn{border-radius:12px;box-shadow:0 4px 12px rgba(10,28,54,.14)}
+.btn.orange{background:linear-gradient(180deg,#ff7d1a,#ff6a00)}
+.btn.ghost{box-shadow:none}
+.panel{border-radius:var(--pro-radius);box-shadow:var(--pro-shadow-sm);border:1px solid #e6ecf5}
+table td,table th{border-bottom:1px solid #e9eef6}
+input,select,textarea{border-radius:12px;border-color:#dbe4f0}
+input:focus,select:focus,textarea:focus{border-color:var(--pro-orange2);box-shadow:0 0 0 3px rgba(255,154,61,.22);outline:none}
+.catcard{border-radius:20px;transition:transform .15s,box-shadow .15s}
+.catcard:hover{transform:translateY(-2px);box-shadow:var(--pro-shadow-sm)}
+.menurow{border-radius:16px;box-shadow:var(--pro-shadow-sm)}
+.secthead h2{letter-spacing:-.2px}
+.bnav{background:rgba(255,255,255,.96);backdrop-filter:blur(10px);box-shadow:0 -10px 26px rgba(10,28,54,.12)}
+.foot{background:linear-gradient(180deg,#0d2447,var(--pro-navy))}
+.skel{border-radius:16px}
+@media(max-width:900px){.card img.ph{height:158px}.hero{padding:28px 20px}}
+@media(max-width:420px){.hero{border-radius:20px}.card img.ph{height:140px}.rail .card{min-width:158px;max-width:158px}}
+@media(min-width:1100px){.grid{grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}}
