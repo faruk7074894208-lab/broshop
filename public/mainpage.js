@@ -39,6 +39,30 @@ async function vMain(){
     <p style="color:var(--muted)">Free shipping over ₹499 (₹49 below). COD available on eligible orders up to ₹50,000.</p>
   </div>
 
+  <div class="secthead"><h2>🛍️ Products</h2><button onclick="go('shop')">View all →</button></div>
+  <div id="mainProds" class="rail"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>
+
+  <div class="secthead"><h2>📊 Dashboard</h2></div>
+  <div class="panel" style="padding:4px 16px">
+    ${loggedIn
+      ?`<button class="menurow" onclick="go('account')"><span>👤</span><div>My dashboard<small>My account, orders, addresses & wishlist</small></div><b>→</b></button>
+        <button class="menurow" onclick="go('orders')"><span>📦</span><div>Track my orders<small>Live order status & delivery</small></div><b>→</b></button>
+        <button class="menurow" onclick="go('cart')"><span>🛍️</span><div>My bag<small>Cart items & checkout</small></div><b>→</b></button>
+        <button class="menurow" onclick="go('seller')"><span>🏪</span><div>Seller panel<small>Store, products, orders, earnings & payouts</small></div><b>→</b></button>`
+      :`<button class="menurow" onclick="go('auth')"><span>🔐</span><div>Sign in to see your dashboard<small>Orders, wishlist, addresses & seller panel — one login</small></div><b>→</b></button>
+        <button class="menurow" onclick="go('shop')"><span>🛍️</span><div>Browse products<small>No account needed to look around</small></div><b>→</b></button>`}
+  </div>
+
+  <div class="secthead"><h2>🏪 Seller Panel</h2></div>
+  <div class="panel" style="line-height:1.6">
+    <p><b>Seller Panel</b> is your store dashboard:<b> manage products (3–12 photos each), inventory, orders, shipments, returns, earnings & payouts, coupons, reviews, customers, reports, staff, tickets and bank/KYC settings</b> — all in one place.</p>
+    <div class="row" style="flex-wrap:wrap">
+      <button class="btn orange" onclick="go('seller')">Open seller panel</button>
+      <button class="btn ghost" onclick="go('seller-apply')">Apply to sell (free)</button>
+    </div>
+    <p style="color:var(--muted)">Note: Seller Panel opens only after sign in — and only approved sellers can publish products and receive orders.</p>
+  </div>
+
   <div class="panel" style="background:#0b1e3a;color:#fff;text-align:center">
     <h3>Ready to start?</h3>
     <div class="row" style="justify-content:center;flex-wrap:wrap">
@@ -48,4 +72,9 @@ async function vMain(){
       <button class="cta light" onclick="go('seller-apply')">Become a seller</button>
     </div>
   </div>`;
+  try{
+    const d=await api("/api/products?per=8").catch(()=>({items:[]}));
+    const box=document.getElementById("mainProds");
+    if(box) box.innerHTML=(d.items||[]).map(card).join("")||"<p>No products yet.</p>";
+  }catch(e){}
 }
