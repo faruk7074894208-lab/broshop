@@ -4,8 +4,14 @@ export default async function handler(req, res) {
   try {
     if (req.method !== "GET") return json(res, { error: "Method not allowed" }, 405);
     const url = new URL(req.url, "http://x");
-    const idOrSlug = url.searchParams.get("id") || "";
-    const sRows = await sb(`sellers?or=(id.eq.${idOrSlug},slug.eq.${idOrSlug})&select=*&limit=1`).catch(() => []);
+    const idOrSlug = (url.searchParams.get("id") || "").trim();
+    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    let sRows = [];
+    if (uuidRe.test(idOrSlug)) {
+      sRows = await sb(`sellers?id=eq.${encodeURIComponent(idOrSlug)}&select=*&limit=1`).catch(() => []);
+    } else if (idOrSlug) {
+      sRows = await sb(`sellers?slug=eq.${encodeURIComponent(idOrSlug)}&select=*&limit=1`).catch(() => []);
+    }
     const s = sRows[0];
     if (!s) return json(res, { error: "Store not found." }, 404);
     const prods = await sb(`products?seller_id=eq.${s.id}&status=eq.published&active=eq.true&order=created_at.desc&limit=100`).catch(() => []);
