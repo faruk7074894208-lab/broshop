@@ -11,6 +11,7 @@
     ] }
   ],
   "rewrites": [
+    { "source": "/api/:path*", "has": [{ "type": "method", "value": "OPTIONS" }], "destination": "/api/profile.js" },
     { "source": "/api/chat", "destination": "/api/profile.js" },
     { "source": "/api/my-messages", "destination": "/api/profile.js" },
     { "source": "/api/seller-security", "destination": "/api/profile.js" },
