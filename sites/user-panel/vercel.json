@@ -1,0 +1,27 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": null,
+  "outputDirectory": "public",
+  "rewrites": [
+    { "source": "/api/chat", "destination": "/api/profile.js" },
+    { "source": "/api/my-messages", "destination": "/api/profile.js" },
+    { "source": "/api/seller-security", "destination": "/api/profile.js" },
+    { "source": "/api/seller-security-password", "destination": "/api/profile.js" },
+    { "source": "/api/sellers", "destination": "/api/sellers.js" },
+    { "source": "/api/coupons", "destination": "/api/coupons.js" },
+    { "source": "/api/wishlist-items", "destination": "/api/wishlist-items.js" },
+    { "source": "/api/wishlist-toggle", "destination": "/api/profile.js" },
+    { "source": "/api/orders-track", "destination": "/api/orders-track.js" },
+    { "source": "/api/product-reviews", "destination": "/api/product-reviews.js" },
+    { "source": "/api/store", "destination": "/api/store.js" },
+    { "source": "/api/profile", "destination": "/api/profile.js" },
+    { "source": "/api/addresses", "destination": "/api/addresses.js" },
+    { "source": "/api/my-returns", "destination": "/api/my-returns.js" },
+    { "source": "/api/my-tickets", "destination": "/api/my-tickets.js" },
+    { "source": "/api/my-tickets-reply", "destination": "/api/my-tickets-reply.js" },
+    { "source": "/api/cart-save-later", "destination": "/api/profile.js" },
+    { "source": "/api/checkout-quote", "destination": "/api/profile.js" },
+    { "source": "/((?!api/).*)", "destination": "/index.html" }
+  ]
+}
