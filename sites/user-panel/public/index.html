@@ -54,7 +54,7 @@ window.__broErr=function(m){var el=document.getElementById('app');if(el)el.inner
 window.onerror=function(m){window.__broErr(String(m));return true;};
 var RAW='https://raw.githubusercontent.com/faruk7074894208-lab/broshop/main/public/';
 function broLoadParts(){
- var parts=['https://raw.githubusercontent.com/faruk7074894208-lab/broshop/11a18225f3698d95ecf50a0a9f6c63498241cba0/public/app1.js',RAW+'app2.js',RAW+'app3.js',RAW+'app4.js',RAW+'app5.js',RAW+'app6.js',RAW+'app7.js',RAW+'app8.js',RAW+'app11.js',RAW+'mainpage.js'];
+ var parts=['https://raw.githubusercontent.com/faruk7074894208-lab/broshop/11a18225f3698d95ecf50a0a9f6c63498241cba0/public/app1.js',RAW+'app2.js',RAW+'app3.js',RAW+'app4.js',RAW+'app5.js',RAW+'app6.js',RAW+'app7.js',RAW+'app8.js',RAW+'app9.js',RAW+'app10.js',RAW+'app11.js',RAW+'mainpage.js'];
  var ps=parts.map(function(u){return fetch(u,{cache:'no-store'}).then(function(r){if(!r.ok)throw new Error('Missing '+u);return r.text();});});
  Promise.all(ps).then(function(texts){
   var code=texts.join('\n');
@@ -63,7 +63,6 @@ function broLoadParts(){
   code=code.replace("({home:vHome","({main:vMain,home:vHome");
   code=code.replace("Sell on BRO SHOP</button></div>","Sell on BRO SHOP</button><button class=\"cta light\" onclick=\"go('main')\">Main page &amp; info</button></div>");
   code=code.replace("function go(view,arg){","function go(view,arg){if((view==='seller'||view==='seller-apply'||view==='admin')&&!state.user){toast('Please sign in first (free account) — then you can open Seller Panel.');view='auth';arg='';}");
-  /* API via same-origin /api proxy (vercel.json) — no CORS/preflight */
   try{var s=document.createElement('script');s.textContent=code;document.body.appendChild(s);}
   catch(e){window.__broErr(e.message);}
  }).catch(function(e){window.__broErr(e.message);});
