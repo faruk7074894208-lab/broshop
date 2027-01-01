@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>BRO SHOP Admin Panel — Marketplace Management</title>
+<meta name="description" content="BRO SHOP Admin Panel: sellers, products, orders, payments, payouts, tickets and marketplace settings.">
+<meta name="theme-color" content="#0b1e3a">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://raw.githubusercontent.com/faruk7074894208-lab/broshop/main/public/styles.css"><link rel="stylesheet" href="https://raw.githubusercontent.com/faruk7074894208-lab/broshop/main/public/pro.css?v=1"></head>
+<body>
+<div class="topannounce">🛡️ BRO SHOP Admin Panel — Part 3 of 3</div>
+<header class="top">
+ <button class="icobtn hicon" onclick="go('notfound')" aria-label="Notifications">🔔<span id="notifDot" class="dot hidden"></span></button>
+ <a class="brand" href="#" onclick="go('admin');return false">BRO<span>.SHOP Admin</span></a>
+ <div class="search"><span class="sico">🔍</span><input id="q" type="search" placeholder="Search products…" aria-label="Search products" onkeydown="if(event.key==='Enter')applySearch()" onfocus="showSuggest()"><button onclick="applySearch()">Search</button>
+ <div id="suggest" class="suggest hidden"></div></div>
+ <nav class="dnav">
+  <button class="link" onclick="go('admin')">Admin</button>
+  <button class="link" id="navAccount" onclick="go(state.user?'account':'auth')">Account</button>
+  <button class="link" onclick="go('seller-apply')">Sell</button>
+  <button class="link hidden" id="navSeller" onclick="go('seller')">Seller Panel</button>
+ </nav>
+ <button class="bag" onclick="go('cart')" aria-label="Shopping bag">🛍️<b id="cartCount">0</b></button>
+</header>
+<div id="cats" class="cats" role="navigation" aria-label="Categories"></div>
+<div id="searchLayer"></div>
+<main id="app" tabindex="-1"></main>
+<footer class="foot">
+ <div class="fcol"><b class="fbrand">BRO<span>.SHOP</span> Admin</b><p>Admin Panel — marketplace management.</p></div>
+ <div class="fcol"><h4>3 Parts</h4><a href="https://broshop-ebowepa734-5813.vercel.app/">User Website (Part 1)</a><a href="/?view=seller">Seller Panel (Part 2)</a><a href="/?view=admin">Admin Panel (Part 3)</a></div>
+ <p class="fine">© 2026 BRO SHOP Admin Panel · Same secure database as the main website.</p>
+</footer>
+<nav class="bnav" aria-label="Mobile navigation">
+ <button data-nav="home" onclick="go('home')"><span>🏠</span>Home</button>
+ <button data-nav="categories" onclick="go('categories')"><span>🧭</span>Categories</button>
+ <button data-nav="wishlist" onclick="go('wishlist')"><span>♥</span>Wishlist</button>
+ <button data-nav="orders" onclick="go('orders')"><span>📦</span>Orders</button>
+ <button data-nav="account" onclick="go(state.user?'account':'auth')"><span>👤</span>Account</button>
+</nav>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="modalRoot"></div>
+<script>
+window.__broErr=function(m){var el=document.getElementById('app');if(el)el.innerHTML='<div class="panel" style="text-align:center;padding:32px 16px"><h1>Something went wrong</h1><p style="color:#555">'+m+'</p><button class="btn" onclick="location.reload()">Reload</button></div>';};
+window.onerror=function(m){window.__broErr(String(m));return true;};
+var RAW='https://raw.githubusercontent.com/faruk7074894208-lab/broshop/main/public/';
+function broLoadParts(){
+ var parts=['https://raw.githubusercontent.com/faruk7074894208-lab/broshop/11a18225f3698d95ecf50a0a9f6c63498241cba0/public/app1.js',RAW+'app2.js',RAW+'app3.js',RAW+'app4.js',RAW+'app5.js',RAW+'app6.js',RAW+'app7.js',RAW+'app8.js',RAW+'app9.js',RAW+'app10.js',RAW+'app11.js',RAW+'mainpage.js'];
+ var ps=parts.map(function(u){return fetch(u,{cache:'no-store'}).then(function(r){if(!r.ok)throw new Error('Missing '+u);return r.text();});});
+ Promise.all(ps).then(function(texts){
+  var code=texts.join('\n');
+  code=code.replace('revenue}))}','revenue})))}');
+  code=code.replace("if(r[0]==='addresses'&&r.length===2)return '/api/addresses-delete?id='+encodeURIComponent(r[1])+qs;", "if(r[0]==='addresses'&&r.length===2)return '/api/addresses-delete?id='+encodeURIComponent(r[1])+qs;if(r[0]==='my'&&r[1]==='tickets'&&r.length===3)return '/api/my-tickets-reply?id='+encodeURIComponent(r[2])+qs;if(r[0]==='my'&&r[1]==='messages')return '/api/chat'+qs;");
+  code=code.replace("({home:vHome","({main:vMain,home:vHome");
+  code=code.replace("Sell on BRO SHOP</button></div>","Sell on BRO SHOP</button><button class=\"cta light\" onclick=\"go('main')\">Main page &amp; info</button></div>");
+  code=code.replace("function go(view,arg){","function go(view,arg){if((view==='seller'||view==='seller-apply'||view==='admin')&&!state.user){toast('Please sign in first (free account) — then you can open Seller Panel.');view='auth';arg='';}");
+  code=code.replace('fetch(path,','fetch("https://broshop-ebowepa734-5813.vercel.app"+path,');
+  try{var s=document.createElement('script');s.textContent=code;document.body.appendChild(s);setTimeout(function(){if(!new URLSearchParams(location.search).get('view'))go('admin');},50);}
+  catch(e){window.__broErr(e.message);}
+ }).catch(function(e){window.__broErr(e.message);});
+}
+broLoadParts();
+</script>
+</body></html>
