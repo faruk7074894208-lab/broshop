@@ -51,7 +51,7 @@ function broLoadParts(){
   code=code.replace("({home:vHome","({main:vMain,home:vHome");
   code=code.replace("Sell on BRO SHOP</button></div>","Sell on BRO SHOP</button><button class=\"cta light\" onclick=\"go('main')\">Main page &amp; info</button></div>");
   code=code.replace("function go(view,arg){","function go(view,arg){if((view==='seller'||view==='seller-apply'||view==='admin')&&!state.user){toast('Please sign in first (free account) — then you can open Seller Panel.');view='auth';arg='';}");
-  code=code.replace('fetch(path,','fetch("https://broshop-ebowepa734-5813.vercel.app"+path,');
+  /* API via same-origin /api proxy (vercel.json) */
   try{var s=document.createElement('script');s.textContent=code;document.body.appendChild(s);setTimeout(function(){if(!new URLSearchParams(location.search).get('view'))go('seller');},50);}
   catch(e){window.__broErr(e.message);}
  }).catch(function(e){window.__broErr(e.message);});
