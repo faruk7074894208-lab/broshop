@@ -6,6 +6,8 @@
   "rewrites": [
     { "source": "/api/chat", "destination": "/api/profile.js" },
     { "source": "/api/my-messages", "destination": "/api/profile.js" },
+    { "source": "/api/seller-security", "destination": "/api/profile.js" },
+    { "source": "/api/seller-security-password", "destination": "/api/profile.js" },
     { "source": "/api/sellers", "destination": "/api/sellers.js" },
     { "source": "/api/coupons", "destination": "/api/coupons.js" },
     { "source": "/api/wishlist-items", "destination": "/api/wishlist-items.js" },
