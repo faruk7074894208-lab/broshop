@@ -3,6 +3,13 @@
   "framework": null,
   "buildCommand": null,
   "outputDirectory": "public",
+  "headers": [
+    { "source": "/api/(.*)", "headers": [
+      { "key": "Access-Control-Allow-Origin", "value": "*" },
+      { "key": "Access-Control-Allow-Methods", "value": "GET, POST, PUT, PATCH, DELETE, OPTIONS" },
+      { "key": "Access-Control-Allow-Headers", "value": "Content-Type, Authorization, X-Guest-Id, X-Payment-Signature" }
+    ] }
+  ],
   "rewrites": [
     { "source": "/api/chat", "destination": "/api/profile.js" },
     { "source": "/api/my-messages", "destination": "/api/profile.js" },
