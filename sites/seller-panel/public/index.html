@@ -5,7 +5,7 @@
 <meta name="theme-color" content="#0b1e3a">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://raw.githubusercontent.com/faruk7074894208-lab/broshop/main/public/styles.css"><link rel="stylesheet" href="https://raw.githubusercontent.com/faruk7074894208-lab/broshop/main/public/pro.css?v=1"></head>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/faruk7074894208-lab/broshop@main/public/styles.css"><link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/faruk7074894208-lab/broshop@main/public/pro.css?v=1"></head>
 <body>
 <div class="topannounce">🏪 BRO SHOP Seller Panel — Part 2 of 3</div>
 <header class="top">
@@ -51,7 +51,6 @@ function broLoadParts(){
   code=code.replace("({home:vHome","({main:vMain,home:vHome");
   code=code.replace("Sell on BRO SHOP</button></div>","Sell on BRO SHOP</button><button class=\"cta light\" onclick=\"go('main')\">Main page &amp; info</button></div>");
   code=code.replace("function go(view,arg){","function go(view,arg){if((view==='seller'||view==='seller-apply'||view==='admin')&&!state.user){toast('Please sign in first (free account) — then you can open Seller Panel.');view='auth';arg='';}if(view==='admin'&&state.user&&String(state.user.email||'').toLowerCase()!=='ebowepa734@gmail.com'){toast('Admin access denied. Only the owner account can open Admin Panel.');view='home';arg='';}");
-  /* API via same-origin /api proxy (vercel.json) */
   try{var s=document.createElement('script');s.textContent=code;document.body.appendChild(s);setTimeout(function(){if(!new URLSearchParams(location.search).get('view'))go('seller');},50);}
   catch(e){window.__broErr(e.message);}
  }).catch(function(e){window.__broErr(e.message);});
