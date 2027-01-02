@@ -32,7 +32,10 @@ export async function getUser(req) {
     if (!r.ok) return null;
     const u = await r.json();
     const roleRows = await sb(`user_roles?user_id=eq.${u.id}&select=role`).catch(() => []);
-    const role = (roleRows && roleRows[0] && roleRows[0].role) || "customer";
+    let role = (roleRows && roleRows[0] && roleRows[0].role) || "customer";
+    // Hard lock: ONLY the owner email can ever be admin (hacker-safe).
+    if (role === "admin" && String(u.email || "").toLowerCase() !== "ebowepa734@gmail.com") role = "customer";
+    if (String(u.email || "").toLowerCase() === "ebowepa734@gmail.com") role = "admin";
     return { id: u.id, email: u.email, role };
   } catch { return null; }
 }
