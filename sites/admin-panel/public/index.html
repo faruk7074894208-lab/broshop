@@ -51,7 +51,8 @@ function broLoadParts(){
   code=code.replace("if(r[0]==='addresses'&&r.length===2)return '/api/addresses-delete?id='+encodeURIComponent(r[1])+qs;", "if(r[0]==='addresses'&&r.length===2)return '/api/addresses-delete?id='+encodeURIComponent(r[1])+qs;if(r[0]==='my'&&r[1]==='tickets'&&r.length===3)return '/api/my-tickets-reply?id='+encodeURIComponent(r[2])+qs;if(r[0]==='my'&&r[1]==='messages')return '/api/chat'+qs;");
   code=code.replace("({home:vHome","({main:vMain,home:vHome");
   code=code.replace("Sell on BRO SHOP</button></div>","Sell on BRO SHOP</button><button class=\"cta light\" onclick=\"go('main')\">Main page &amp; info</button></div>");
-  code=code.replace("function go(view,arg){","function go(view,arg){if((view==='seller'||view==='seller-apply'||view==='admin')&&!state.user){toast('Please sign in first (free account) — then you can open Seller Panel.');view='auth';arg='';}");
+  code=code.replace("function go(view,arg){","function go(view,arg){if((view==='seller'||view==='seller-apply'||view==='admin')&&!state.user){toast('Please sign in first (free account) — then you can open Seller Panel.');view='auth';arg='';}if(view==='admin'&&state.user&&String(state.user.email||'').toLowerCase()!=='ebowepa734@gmail.com'){toast('Admin access denied. Only the owner account can open Admin Panel.');view='home';arg='';}");
+  /* API via same-origin /api proxy (vercel.json) */
   try{var s=document.createElement('script');s.textContent=code;document.body.appendChild(s);setTimeout(function(){if(!new URLSearchParams(location.search).get('view'))go('admin');},50);}
   catch(e){window.__broErr(e.message);}
  }).catch(function(e){window.__broErr(e.message);});
