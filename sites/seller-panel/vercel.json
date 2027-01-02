@@ -4,7 +4,7 @@
   "buildCommand": null,
   "outputDirectory": "public",
   "rewrites": [
-    { "source": "/api/:path*", "destination": "https://broshop-ebowepa734-5813.vercel.app/api/:path*" },
+    { "source": "/api/:path*", "destination": "https://broshop-one.vercel.app/api/:path*" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }
   ]
 }
